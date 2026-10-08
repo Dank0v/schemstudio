@@ -1,5 +1,5 @@
 ''' python -m schemstudio [file.schem]
-    python -m schemstudio export file.schem out.png [--dpi 300] [--transparent] [--svg-backend svg]
+    python -m schemstudio export file.schem out.png [--dpi 300] [--max-px 2000] [--transparent] [--svg-backend svg]
     python -m schemstudio code file.schem [out.py]
 '''
 from __future__ import annotations
@@ -22,6 +22,8 @@ def cli(argv=None) -> int:
     e.add_argument('output', help='output file; format from the extension (png, svg, pdf, eps, jpg, tif)')
     e.add_argument('--dpi', type=float, default=300)
     e.add_argument('--transparent', action='store_true')
+    e.add_argument('--max-px', type=int, default=None,
+                   help='PNG/JPG/TIFF: lower the resolution so the longest side is at most this many pixels')
     e.add_argument('--svg-backend', choices=('matplotlib', 'svg'), default='matplotlib')
     c = sub.add_parser('code', help='print the schemdraw Python code for a schematic')
     c.add_argument('schematic')
@@ -35,7 +37,7 @@ def cli(argv=None) -> int:
         doc = Document.from_json(f.read())
     if args.cmd == 'export':
         errors = build.export_file(doc, args.output, dpi=args.dpi, transparent=args.transparent,
-                                   svg_backend=args.svg_backend)
+                                   svg_backend=args.svg_backend, max_px=args.max_px)
         for k, v in errors.items():
             print(f'warning: {k}: {v}', file=sys.stderr)
         print(f'wrote {args.output}')

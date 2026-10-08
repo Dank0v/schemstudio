@@ -18,7 +18,7 @@ python run.py my.schem           (open a file)
 Command-line export, without the GUI:
 
 ```
-python run.py export my.schem out.png --dpi 300 [--transparent] [--svg-backend svg]
+python run.py export my.schem out.png --dpi 300 [--max-px 2000] [--transparent] [--svg-backend svg]
 python run.py code my.schem out.py
 ```
 

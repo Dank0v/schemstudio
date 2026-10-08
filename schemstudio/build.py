@@ -714,12 +714,56 @@ def _close(d: schemdraw.Drawing) -> None:
         plt.close(mfig)
 
 
+def raster_size(doc: Document, dpi: float) -> tuple[int, int]:
+    ''' Pixel size of a raster export at this resolution (measured on a quick render;
+        the size scales linearly with dpi)
+    '''
+    import io
+    from PIL import Image
+    probe = 40.0
+    data = image_bytes(doc, 'png', dpi=probe)
+    if not data:
+        return (0, 0)
+    w, h = Image.open(io.BytesIO(data)).size
+    return (round(w * dpi / probe), round(h * dpi / probe))
+
+
+def dpi_for_max_px(doc: Document, dpi: float, max_px: int) -> float:
+    ''' Resolution that keeps the longest side of a raster export within max_px '''
+    w, h = raster_size(doc, dpi)
+    longest = max(w, h)
+    if longest <= max_px or longest == 0:
+        return dpi
+    return dpi * max_px / longest * 0.995
+
+
+def _shrink_to(path: str, max_px: int) -> None:
+    ''' Final guard: resample the saved image if it is still a few pixels too big '''
+    from PIL import Image
+    with Image.open(path) as im:
+        im.load()
+        w, h = im.size
+        if max(w, h) <= max_px:
+            return
+        f = max_px / max(w, h)
+        small = im.resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS)
+        dpi = im.info.get('dpi')
+    kw = {'dpi': dpi} if dpi else {}
+    if path.lower().endswith(('.jpg', '.jpeg')):
+        kw['quality'] = 95
+    small.save(path, **kw)
+
+
 def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = False,
-                svg_backend: str = 'matplotlib', svg_text: str = 'path') -> dict:
+                svg_backend: str = 'matplotlib', svg_text: str = 'path',
+                max_px: Optional[int] = None) -> dict:
     ''' Save the drawing. Format from the file extension.
         svg_backend: 'matplotlib' (exactly like the canvas) or 'svg' (schemdraw's own)
+        max_px: for PNG/JPG/TIFF, lower the resolution so the longest side fits in max_px pixels
     '''
     ext = path.rsplit('.', 1)[-1].lower()
+    if max_px and ext in RASTER:
+        dpi = dpi_for_max_px(doc, dpi, max_px)
     canvas = 'svg' if (ext == 'svg' and svg_backend == 'svg') else 'matplotlib'
     if canvas == 'svg':
         try:
@@ -734,6 +778,8 @@ def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = 
         plan.drawing.save(path, transparent=transparent, dpi=dpi)
     finally:
         _close(plan.drawing)
+    if max_px and ext in RASTER:
+        _shrink_to(path, max_px)
     return plan.errors
 
 

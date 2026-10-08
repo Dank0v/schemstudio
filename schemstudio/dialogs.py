@@ -46,6 +46,24 @@ class ExportDialog(QDialog):
         self.dpi.setSingleStep(50)
         self.dpi.setSuffix(' dpi')
         form.addRow('Resolution', self.dpi)
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.limit = QCheckBox('Fit within')
+        self.limit.setToolTip('Lower the resolution so the image is at most this many pixels '
+                              'on its longest side (for Google Sheets, web pages, e-mail...)')
+        self.maxpx = QSpinBox()
+        self.maxpx.setRange(100, 20000)
+        self.maxpx.setSingleStep(100)
+        self.maxpx.setSuffix(' px')
+        h.addWidget(self.limit)
+        h.addWidget(self.maxpx)
+        h.addWidget(QLabel('longest side'))
+        h.addStretch(1)
+        self.limit_row = row
+        form.addRow('Size limit', row)
+        self.out_size = QLabel()
+        form.addRow('Output', self.out_size)
         self.transparent = QCheckBox('Transparent background')
         form.addRow('', self.transparent)
 
@@ -81,12 +99,18 @@ class ExportDialog(QDialog):
         bb.rejected.connect(self.reject)
         browse.clicked.connect(self._browse)
         self.fmt.currentIndexChanged.connect(self._fmt_changed)
+        self._px110 = None      # preview size in pixels at 110 dpi
+        self.dpi.valueChanged.connect(self._update_size)
+        self.limit.toggled.connect(self._update_size)
+        self.maxpx.valueChanged.connect(self._update_size)
 
         # restore last choices
         s = self.settings
         ext = s.value('export/format', 'png')
         self.fmt.setCurrentIndex(max(0, [e for _, e in FORMATS].index(ext) if ext in [e for _, e in FORMATS] else 0))
         self.dpi.setValue(int(s.value('export/dpi', 300)))
+        self.limit.setChecked(s.value('export/limit', 'false') == 'true')
+        self.maxpx.setValue(int(s.value('export/maxpx', 2000)))
         self.transparent.setChecked(s.value('export/transparent', 'false') == 'true')
         (self.svg_native if s.value('export/svgbackend', 'matplotlib') == 'svg' else self.svg_mpl).setChecked(True)
         self.svg_text.setCurrentIndex(0 if s.value('export/svgtext', 'path') == 'path' else 1)
@@ -103,6 +127,8 @@ class ExportDialog(QDialog):
             self.path.setText(os.path.splitext(p)[0] + '.' + ext)
         raster = ext in ('png', 'jpg', 'tif')
         self.dpi.setEnabled(raster)
+        self.limit_row.setEnabled(raster)
+        self._update_size()
         self.transparent.setEnabled(ext in ('png', 'svg', 'pdf', 'tif'))
         self.svg_box.setEnabled(ext == 'svg')
 
@@ -132,11 +158,35 @@ class ExportDialog(QDialog):
         pm.loadFromData(data)
         self.preview.setPixmap(pm.scaled(self.preview.size() * 0.95, Qt.KeepAspectRatio,
                                          Qt.SmoothTransformation))
+        self._px110 = (pm.width(), pm.height())
+        self._update_size()
         w_in = pm.width() / 110
         h_in = pm.height() / 110
         self.info.setText(f'Size about {w_in:.2f} × {h_in:.2f} in '
                           f'({w_in * 2.54:.1f} × {h_in * 2.54:.1f} cm).  '
                           'Change "Inches / unit" in the drawing settings to scale it.')
+
+    def _effective_dpi(self) -> float:
+        dpi = float(self.dpi.value())
+        if self.limit.isChecked() and self._px110:
+            longest = max(self._px110) * dpi / 110
+            if longest > self.maxpx.value():
+                dpi = dpi * self.maxpx.value() / longest * 0.995   # same margin as the export
+        return dpi
+
+    def _update_size(self) -> None:
+        if not hasattr(self, 'out_size'):
+            return
+        if self.fmt.currentData() not in ('png', 'jpg', 'tif'):
+            self.out_size.setText('<span style="color:gray">vector format - no pixel size</span>')
+            return
+        if not self._px110:
+            self.out_size.setText('')
+            return
+        dpi = self._effective_dpi()
+        w, h = (round(v * dpi / 110) for v in self._px110)
+        note = f' (resolution lowered to {dpi:.0f} dpi)' if dpi < self.dpi.value() - 0.5 else ''
+        self.out_size.setText(f'about <b>{w} × {h} px</b>{note}')
 
     def _export(self) -> None:
         path = self.path.text().strip()
@@ -147,21 +197,32 @@ class ExportDialog(QDialog):
             path += '.' + ext
         backend = 'svg' if self.svg_native.isChecked() else 'matplotlib'
         try:
+            max_px = self.maxpx.value() if self.limit.isChecked() else None
             errors = build.export_file(self.editor.doc, path, dpi=self.dpi.value(),
                                        transparent=self.transparent.isChecked(),
-                                       svg_backend=backend, svg_text=self.svg_text.currentData())
+                                       svg_backend=backend, svg_text=self.svg_text.currentData(),
+                                       max_px=max_px)
         except Exception as ex:
             QMessageBox.critical(self, 'Export failed', f'{type(ex).__name__}: {ex}')
             return
         s = self.settings
         s.setValue('export/format', ext)
         s.setValue('export/dpi', self.dpi.value())
+        s.setValue('export/limit', 'true' if self.limit.isChecked() else 'false')
+        s.setValue('export/maxpx', self.maxpx.value())
         s.setValue('export/transparent', 'true' if self.transparent.isChecked() else 'false')
         s.setValue('export/svgbackend', backend)
         s.setValue('export/svgtext', self.svg_text.currentData())
         s.setValue('export/dir', os.path.dirname(os.path.abspath(path)))
         self.exported = path
         msg = f'Exported {path}'
+        if ext in ('png', 'jpg', 'tif'):
+            try:
+                from PIL import Image
+                with Image.open(path) as im:
+                    msg += f'  ({im.size[0]} × {im.size[1]} px)'
+            except Exception:
+                pass
         if errors:
             msg += f'  ({len(errors)} element(s) skipped - see the code panel)'
         self.editor.message.emit(msg)

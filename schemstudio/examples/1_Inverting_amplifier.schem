@@ -1,0 +1,423 @@
+{
+ "app": "schemstudio",
+ "version": 1,
+ "grid": 0.5,
+ "settings": {
+  "unit": 3.0,
+  "inches_per_unit": 0.5,
+  "fontsize": 14.0,
+  "font": "sans-serif",
+  "mathfont": null,
+  "color": "black",
+  "lw": 2.0,
+  "ls": "-",
+  "fill": null,
+  "bgcolor": null,
+  "margin": 0.1,
+  "lblofst": 0.1,
+  "theme": "default",
+  "style": "default",
+  "auto_dots": true,
+  "label_style": "math"
+ },
+ "components": [
+  {
+   "id": "c1",
+   "type": "elm.Opamp",
+   "name": "U1",
+   "x": 6,
+   "y": 0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "in1",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$U_1$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c2",
+   "type": "elm.Resistor",
+   "name": "R1",
+   "x": 2,
+   "y": 0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_1$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "10k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c3",
+   "type": "elm.Resistor",
+   "name": "R2",
+   "x": 5,
+   "y": 2.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_2$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "100k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c4",
+   "type": "elm.SourceSin",
+   "name": "V1",
+   "x": 2,
+   "y": -3,
+   "rot": 90,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$v_{in}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c5",
+   "type": "elm.Ground",
+   "name": "",
+   "x": 2,
+   "y": -3,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c6",
+   "type": "elm.Ground",
+   "name": "",
+   "x": 5,
+   "y": -2.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c7",
+   "type": "elm.Dot",
+   "name": "",
+   "x": 11,
+   "y": -0.625,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {
+    "open": true
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "$v_{out}$",
+     "loc": "right",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c13",
+   "type": "elm.CurrentLabelInline",
+   "name": "",
+   "x": 0.0,
+   "y": 0.0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$i_{in}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": [
+    "c2"
+   ]
+  },
+  {
+   "id": "c14",
+   "type": "elm.Label",
+   "name": "",
+   "x": 10,
+   "y": -3,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$A_v = -R_2/R_1 = -10$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  }
+ ],
+ "wires": [
+  {
+   "id": "w8",
+   "points": [
+    [
+     5,
+     0
+    ],
+    [
+     6.0,
+     0.0
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w9",
+   "points": [
+    [
+     5,
+     0
+    ],
+    [
+     5,
+     2.5
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w10",
+   "points": [
+    [
+     8,
+     2.5
+    ],
+    [
+     9,
+     2.5
+    ],
+    [
+     9,
+     -0.625
+    ],
+    [
+     8.165064,
+     -0.625
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w11",
+   "points": [
+    [
+     6.0,
+     -1.25
+    ],
+    [
+     5,
+     -1.25
+    ],
+    [
+     5,
+     -2.5
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w12",
+   "points": [
+    [
+     8.165064,
+     -0.625
+    ],
+    [
+     11,
+     -0.625
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  }
+ ]
+}

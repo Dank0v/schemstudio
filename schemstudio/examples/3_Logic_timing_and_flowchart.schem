@@ -1,0 +1,591 @@
+{
+ "app": "schemstudio",
+ "version": 1,
+ "grid": 0.5,
+ "settings": {
+  "unit": 3.0,
+  "inches_per_unit": 0.5,
+  "fontsize": 14.0,
+  "font": "sans-serif",
+  "mathfont": null,
+  "color": "black",
+  "lw": 2.0,
+  "ls": "-",
+  "fill": null,
+  "bgcolor": null,
+  "margin": 0.1,
+  "lblofst": 0.1,
+  "theme": "default",
+  "style": "default",
+  "auto_dots": true,
+  "label_style": "none"
+ },
+ "components": [
+  {
+   "id": "c1",
+   "type": "logic.Or",
+   "name": "XOR1",
+   "x": 4,
+   "y": 2,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "out",
+   "params": {
+    "xor": true
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "$S$",
+     "loc": "right",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c2",
+   "type": "logic.And",
+   "name": "AND1",
+   "x": 4,
+   "y": -1,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "out",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$C$",
+     "loc": "right",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c3",
+   "type": "elm.Dot",
+   "name": "",
+   "x": 0,
+   "y": 2.25,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {
+    "open": true
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "$A$",
+     "loc": "left",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c4",
+   "type": "elm.Dot",
+   "name": "",
+   "x": 0,
+   "y": 1.75,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {
+    "open": true
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "$B$",
+     "loc": "left",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c9",
+   "type": "elm.Label",
+   "name": "",
+   "x": 2.5,
+   "y": 4,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "Half adder",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": 16,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c10",
+   "type": "logic.TimingDiagram",
+   "name": "",
+   "x": 0,
+   "y": -4,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "topleft",
+   "params": {
+    "waved": {
+     "signal": [
+      {
+       "name": "A",
+       "wave": "0.1.0.1."
+      },
+      {
+       "name": "B",
+       "wave": "0...1..."
+      },
+      {
+       "name": "S",
+       "wave": "0.1...0."
+      },
+      {
+       "name": "C",
+       "wave": "0.....1."
+      }
+     ]
+    }
+   },
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c11",
+   "type": "logic.Table",
+   "name": "",
+   "x": 8,
+   "y": 3,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {
+    "table": "| A | B | S | C |\n|---|---|---|---|\n| 0 | 0 | 0 | 0 |\n| 0 | 1 | 1 | 0 |\n| 1 | 0 | 1 | 0 |\n| 1 | 1 | 0 | 1 |"
+   },
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c12",
+   "type": "flow.Start",
+   "name": "",
+   "x": 15,
+   "y": 3,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "center",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "Start",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c13",
+   "type": "flow.Box",
+   "name": "",
+   "x": 15,
+   "y": 0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "center",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "Read A, B",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c14",
+   "type": "flow.Decision",
+   "name": "",
+   "x": 15,
+   "y": -3.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "center",
+   "params": {
+    "S": "yes",
+    "E": "no"
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "A = B ?",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c15",
+   "type": "flow.Box",
+   "name": "",
+   "x": 19.5,
+   "y": -3.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "center",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "S = 1",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c16",
+   "type": "flow.Terminal",
+   "name": "",
+   "x": 15,
+   "y": -7,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "center",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "S = 0",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c17",
+   "type": "elm.Arrow",
+   "name": "",
+   "x": 15.0,
+   "y": 2.375,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": 15.0,
+   "y2": 1.0,
+   "targets": []
+  },
+  {
+   "id": "c18",
+   "type": "elm.Arrow",
+   "name": "",
+   "x": 15.0,
+   "y": -1.0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": 15.0,
+   "y2": -2.5,
+   "targets": []
+  },
+  {
+   "id": "c19",
+   "type": "elm.Arrow",
+   "name": "",
+   "x": 15.0,
+   "y": -4.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": 15.0,
+   "y2": -6.375,
+   "targets": []
+  },
+  {
+   "id": "c20",
+   "type": "elm.Arrow",
+   "name": "",
+   "x": 16.5,
+   "y": -3.5,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": 18.0,
+   "y2": -3.5,
+   "targets": []
+  }
+ ],
+ "wires": [
+  {
+   "id": "w5",
+   "points": [
+    [
+     0,
+     2.25
+    ],
+    [
+     2.1,
+     2.25
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w6",
+   "points": [
+    [
+     0,
+     1.75
+    ],
+    [
+     2.1,
+     1.75
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w7",
+   "points": [
+    [
+     0.6,
+     2.25
+    ],
+    [
+     0.6,
+     -0.75
+    ],
+    [
+     2.15,
+     -0.75
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w8",
+   "points": [
+    [
+     1.35,
+     1.75
+    ],
+    [
+     1.35,
+     -1.25
+    ],
+    [
+     2.15,
+     -1.25
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  }
+ ]
+}

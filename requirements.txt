@@ -1,0 +1,4 @@
+# SchemStudio uses schemdraw internals (element placement, drawing backends), so stay on the
+# schemdraw version it was built and tested with: 0.23 (with PySide6 6.11, matplotlib 3.11).
+schemdraw[matplotlib,svgmath]~=0.23.0
+PySide6-Essentials>=6.7

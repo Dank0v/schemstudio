@@ -1,0 +1,673 @@
+{
+ "app": "schemstudio",
+ "version": 1,
+ "grid": 0.5,
+ "settings": {
+  "unit": 3.0,
+  "inches_per_unit": 0.5,
+  "fontsize": 14.0,
+  "font": "sans-serif",
+  "mathfont": null,
+  "color": "black",
+  "lw": 2.0,
+  "ls": "-",
+  "fill": null,
+  "bgcolor": null,
+  "margin": 0.1,
+  "lblofst": 0.1,
+  "theme": "default",
+  "style": "default",
+  "auto_dots": true,
+  "label_style": "math"
+ },
+ "components": [
+  {
+   "id": "c1",
+   "type": "elm.BjtNpn",
+   "name": "Q1",
+   "x": 6,
+   "y": 0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "base",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$Q_1$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c2",
+   "type": "elm.Resistor",
+   "name": "R1",
+   "x": 6.751666666666667,
+   "y": 0.9966666666666666,
+   "rot": 90,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_C$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "4.7k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c3",
+   "type": "elm.Resistor",
+   "name": "R2",
+   "x": 6.751666666666667,
+   "y": -0.9966666666666666,
+   "rot": 270,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_E$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "1k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c4",
+   "type": "elm.Ground",
+   "name": "",
+   "x": 6.751666666666666,
+   "y": -4.496666666666666,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c8",
+   "type": "elm.Capacitor",
+   "name": "C1",
+   "x": 8.251666666666667,
+   "y": -0.9966666666666666,
+   "rot": 270,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$C_E$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c11",
+   "type": "elm.Vdd",
+   "name": "",
+   "x": 6.751666666666667,
+   "y": 4.496666666666666,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$V_{CC}$ = 12 V",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c13",
+   "type": "elm.Resistor",
+   "name": "R3",
+   "x": 3,
+   "y": 0.0,
+   "rot": 90,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_{B1}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "47k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": 4.496666666666666,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c14",
+   "type": "elm.Resistor",
+   "name": "R4",
+   "x": 3,
+   "y": 0.0,
+   "rot": 270,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$R_{B2}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    },
+    {
+     "text": "10k$\\Omega$",
+     "loc": "bottom",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c15",
+   "type": "elm.Ground",
+   "name": "",
+   "x": 2.9999999999999996,
+   "y": -3.0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c18",
+   "type": "elm.Capacitor",
+   "name": "C2",
+   "x": 0,
+   "y": 0.0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$C_{in}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c20",
+   "type": "elm.SourceSin",
+   "name": "V1",
+   "x": 0,
+   "y": -3.0,
+   "rot": 90,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$v_{in}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c21",
+   "type": "elm.Ground",
+   "name": "",
+   "x": 0,
+   "y": -3.0,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {},
+   "style": {},
+   "labels": [],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c22",
+   "type": "elm.Capacitor",
+   "name": "C3",
+   "x": 8.251666666666667,
+   "y": 0.9966666666666666,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": null,
+   "params": {},
+   "style": {},
+   "labels": [
+    {
+     "text": "$C_{out}$",
+     "loc": null,
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  },
+  {
+   "id": "c24",
+   "type": "elm.Dot",
+   "name": "",
+   "x": 11.251666666666667,
+   "y": 0.9966666666666666,
+   "rot": 0.0,
+   "flip": false,
+   "reverse": false,
+   "anchor": "start",
+   "params": {
+    "open": true
+   },
+   "style": {},
+   "labels": [
+    {
+     "text": "$v_{out}$",
+     "loc": "right",
+     "ofst": null,
+     "halign": null,
+     "valign": null,
+     "rotate": false,
+     "fontsize": null,
+     "font": null,
+     "color": null
+    }
+   ],
+   "length": null,
+   "shift": 0.0,
+   "dot": null,
+   "idot": null,
+   "x2": null,
+   "y2": null,
+   "targets": []
+  }
+ ],
+ "wires": [
+  {
+   "id": "w5",
+   "points": [
+    [
+     6.751667,
+     0.696667
+    ],
+    [
+     6.751667,
+     0.996667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w6",
+   "points": [
+    [
+     6.751667,
+     -0.696667
+    ],
+    [
+     6.751667,
+     -0.996667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w7",
+   "points": [
+    [
+     6.751667,
+     -3.996667
+    ],
+    [
+     6.751667,
+     -4.496667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w9",
+   "points": [
+    [
+     6.751667,
+     -0.996667
+    ],
+    [
+     8.251667,
+     -0.996667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w10",
+   "points": [
+    [
+     8.251667,
+     -3.996667
+    ],
+    [
+     8.251667,
+     -4.496667
+    ],
+    [
+     6.751667,
+     -4.496667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w12",
+   "points": [
+    [
+     6.751667,
+     3.996667
+    ],
+    [
+     6.751667,
+     4.496667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w16",
+   "points": [
+    [
+     3,
+     4.496667
+    ],
+    [
+     6.751667,
+     4.496667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w17",
+   "points": [
+    [
+     3,
+     0.0
+    ],
+    [
+     6.0,
+     0.0
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w19",
+   "points": [
+    [
+     3,
+     0.0
+    ],
+    [
+     3,
+     0.0
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  },
+  {
+   "id": "w23",
+   "points": [
+    [
+     6.751667,
+     0.996667
+    ],
+    [
+     8.251667,
+     0.996667
+    ]
+   ],
+   "color": null,
+   "lw": null,
+   "ls": null,
+   "arrow": null
+  }
+ ]
+}

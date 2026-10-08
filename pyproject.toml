@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "schemstudio"
+version = "0.1.0"
+description = "Interactive schematic editor (LTspice-style GUI) for the schemdraw package, with PNG/SVG/PDF export and Python code generation"
+requires-python = ">=3.10"
+dependencies = [
+    "schemdraw[matplotlib,svgmath]>=0.23",
+    "PySide6-Essentials>=6.7",
+]
+
+[project.gui-scripts]
+schemstudio = "schemstudio.app:main"
+
+[project.scripts]
+schemstudio-cli = "schemstudio.__main__:cli"
+
+[tool.setuptools.packages.find]
+include = ["schemstudio*"]
+
+[tool.setuptools.package-data]
+schemstudio = ["examples/*.schem"]

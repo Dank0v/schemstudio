@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import keyword
 import math
+import os
+import re
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -754,12 +756,47 @@ def _shrink_to(path: str, max_px: int) -> None:
     small.save(path, **kw)
 
 
+def print_scale(doc: Document, print_pt: float) -> float:
+    ''' Factor that makes the drawing's font size print_pt points on paper '''
+    return print_pt / doc.settings.fontsize if doc.settings.fontsize > 0 else 1.0
+
+
+_SVG_ROOT = re.compile(r'<svg\b[^>]*>')
+
+
+def _svg_length(tag: str, name: str):
+    return re.search(r'\s' + name + r'="([0-9.]+(?:[eE][-+]?\d+)?)([a-z%]*)"', tag)
+
+
+def scale_svg(text: str, factor: float) -> str:
+    ''' Change the printed size of an SVG (its width and height) without touching the drawing:
+        the viewBox keeps the content coordinates, so everything scales together
+    '''
+    m = _SVG_ROOT.search(text)
+    if not m or abs(factor - 1.0) < 1e-12:
+        return text
+    tag = m.group(0)
+    w, h = _svg_length(tag, 'width'), _svg_length(tag, 'height')
+    if not (w and h):
+        return text
+    new = tag
+    if 'viewBox=' not in tag:
+        new = new.replace('<svg', f'<svg viewBox="0 0 {w.group(1)} {h.group(1)}"', 1)
+    for name, mm in (('width', w), ('height', h)):
+        v = f'{float(mm.group(1)) * factor:.3f}'.rstrip('0').rstrip('.')
+        new = new.replace(mm.group(0), f' {name}="{v}{mm.group(2)}"', 1)
+    return text[:m.start()] + new + text[m.end():]
+
+
 def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = False,
                 svg_backend: str = 'matplotlib', svg_text: str = 'path',
-                max_px: Optional[int] = None) -> dict:
+                max_px: Optional[int] = None, print_pt: Optional[float] = None) -> dict:
     ''' Save the drawing. Format from the file extension.
         svg_backend: 'matplotlib' (exactly like the canvas) or 'svg' (schemdraw's own)
         max_px: for PNG/JPG/TIFF, lower the resolution so the longest side fits in max_px pixels
+        print_pt: SVG only - set the printed size so the drawing's font is print_pt points.
+            Export every figure with the same value and insert them without a width (Typst,
+            LaTeX, Word): fonts, lines and symbols then match from figure to figure.
     '''
     ext = path.rsplit('.', 1)[-1].lower()
     if max_px and ext in RASTER:
@@ -780,7 +817,36 @@ def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = 
         _close(plan.drawing)
     if max_px and ext in RASTER:
         _shrink_to(path, max_px)
+    if print_pt and ext == 'svg':
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(scale_svg(text, print_scale(doc, print_pt)))
     return plan.errors
+
+
+# Options of a linked figure (Document.export) that are passed on to export_file
+LINK_OPTIONS = ('dpi', 'transparent', 'svg_backend', 'svg_text', 'max_px', 'print_pt')
+
+
+def linked_path(link: dict, schem_path: Optional[str] = None) -> str:
+    ''' File of a linked figure: absolute, or relative to the drawing's folder '''
+    p = os.path.expanduser(str(link['path']))
+    if not os.path.isabs(p) and schem_path:
+        p = os.path.join(os.path.dirname(os.path.abspath(schem_path)), p)
+    return p
+
+
+def export_linked(doc: Document, schem_path: Optional[str] = None) -> tuple[str, dict]:
+    ''' Re-export the drawing's linked figure with its saved options: (file, errors) '''
+    if not doc.export:
+        raise ValueError('The drawing has no linked figure.')
+    path = linked_path(doc.export, schem_path)
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        raise FileNotFoundError(f'folder not found: {folder}')
+    kw = {k: doc.export[k] for k in LINK_OPTIONS if doc.export.get(k) is not None}
+    return path, export_file(doc, path, **kw)
 
 
 def image_bytes(doc: Document, fmt_: str = 'png', dpi: float = 200, transparent: bool = False,

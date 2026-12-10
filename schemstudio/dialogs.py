@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import os
+from typing import Optional
 
-from PySide6.QtCore import QPointF, QSettings, Qt, QTimer
+from PySide6.QtCore import QLocale, QPointF, QSettings, Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton,
                                QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
 
@@ -83,6 +84,35 @@ class ExportDialog(QDialog):
         v.addWidget(self.svg_text)
         form.addRow('SVG renderer', self.svg_box)
 
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.print_on = QCheckBox('Scale so the font is')
+        self.print_pt = QDoubleSpinBox()
+        self.print_pt.setLocale(QLocale.c())
+        self.print_pt.setRange(3.0, 48.0)
+        self.print_pt.setDecimals(1)
+        self.print_pt.setSingleStep(0.5)
+        self.print_pt.setSuffix(' pt')
+        h.addWidget(self.print_on)
+        h.addWidget(self.print_pt)
+        h.addWidget(QLabel('on paper'))
+        h.addStretch(1)
+        row.setToolTip('SVG only.  Sets the printed size of the figure so the drawing\'s font comes '
+                       'out at this size.\nExport every figure with the same value and insert them '
+                       'without a width (Typst: image("fig.svg")):\nfonts, lines and symbols then '
+                       'match from figure to figure.')
+        self.print_row = row
+        form.addRow('Print size', row)
+        self.print_info = QLabel()
+        self.print_info.setStyleSheet('color: gray')
+        form.addRow('', self.print_info)
+
+        self.link = QCheckBox('Export this file again every time the drawing is saved')
+        self.link.setToolTip('Keeps a figure in a document up to date.  The file name and these '
+                             'options are saved in the drawing;\n"Save As" makes an unlinked copy.')
+        form.addRow('Linked figure', self.link)
+
         self.preview = QLabel()
         self.preview.setMinimumSize(520, 300)
         self.preview.setAlignment(Qt.AlignCenter)
@@ -103,6 +133,8 @@ class ExportDialog(QDialog):
         self.dpi.valueChanged.connect(self._update_size)
         self.limit.toggled.connect(self._update_size)
         self.maxpx.valueChanged.connect(self._update_size)
+        self.print_on.toggled.connect(self._update_size)
+        self.print_pt.valueChanged.connect(self._update_size)
 
         # restore last choices
         s = self.settings
@@ -114,11 +146,36 @@ class ExportDialog(QDialog):
         self.transparent.setChecked(s.value('export/transparent', 'false') == 'true')
         (self.svg_native if s.value('export/svgbackend', 'matplotlib') == 'svg' else self.svg_mpl).setChecked(True)
         self.svg_text.setCurrentIndex(0 if s.value('export/svgtext', 'path') == 'path' else 1)
+        self.print_on.setChecked(s.value('export/print_on', 'false') == 'true')
+        self.print_pt.setValue(float(s.value('export/print_pt', 7.0)))
         base = os.path.splitext(editor.path)[0] if editor.path else os.path.join(
             s.value('export/dir', os.path.expanduser('~')), 'schematic')
         self.path.setText(f'{base}.{self.fmt.currentData()}')
+        if editor.doc.export:
+            self._load_link(editor.doc.export)
         self._fmt_changed()
         QTimer.singleShot(0, self._render_preview)
+
+    def _load_link(self, link: dict) -> None:
+        ''' Start from the drawing's linked figure: its file and options '''
+        path = build.linked_path(link, self.editor.path)
+        ext = os.path.splitext(path)[1][1:].lower()
+        exts = [e for _, e in FORMATS]
+        if ext in exts:
+            self.fmt.setCurrentIndex(exts.index(ext))
+        if link.get('dpi'):
+            self.dpi.setValue(int(link['dpi']))
+        self.limit.setChecked(bool(link.get('max_px')))
+        if link.get('max_px'):
+            self.maxpx.setValue(int(link['max_px']))
+        self.transparent.setChecked(bool(link.get('transparent')))
+        (self.svg_native if link.get('svg_backend') == 'svg' else self.svg_mpl).setChecked(True)
+        self.svg_text.setCurrentIndex(1 if link.get('svg_text') == 'text' else 0)
+        self.print_on.setChecked(bool(link.get('print_pt')))
+        if link.get('print_pt'):
+            self.print_pt.setValue(float(link['print_pt']))
+        self.path.setText(path)
+        self.link.setChecked(True)
 
     def _fmt_changed(self) -> None:
         ext = self.fmt.currentData()
@@ -131,6 +188,7 @@ class ExportDialog(QDialog):
         self._update_size()
         self.transparent.setEnabled(ext in ('png', 'svg', 'pdf', 'tif'))
         self.svg_box.setEnabled(ext == 'svg')
+        self.print_row.setEnabled(ext == 'svg')
 
     def _browse(self) -> None:
         ext = self.fmt.currentData()
@@ -162,9 +220,9 @@ class ExportDialog(QDialog):
         self._update_size()
         w_in = pm.width() / 110
         h_in = pm.height() / 110
-        self.info.setText(f'Size about {w_in:.2f} × {h_in:.2f} in '
-                          f'({w_in * 2.54:.1f} × {h_in * 2.54:.1f} cm).  '
-                          'Change "Inches / unit" in the drawing settings to scale it.')
+        self.info.setText(f'Natural size about {w_in * 2.54:.1f} × {h_in * 2.54:.1f} cm '
+                          f'({w_in:.2f} × {h_in:.2f} in), font {self.editor.doc.settings.fontsize:g} pt.  '
+                          '"Inches / unit" in the drawing settings changes the size of the symbols only.')
 
     def _effective_dpi(self) -> float:
         dpi = float(self.dpi.value())
@@ -174,9 +232,29 @@ class ExportDialog(QDialog):
                 dpi = dpi * self.maxpx.value() / longest * 0.995   # same margin as the export
         return dpi
 
+    def _print_pt(self) -> Optional[float]:
+        if self.fmt.currentData() == 'svg' and self.print_on.isChecked():
+            return self.print_pt.value()
+        return None
+
+    def _update_print_info(self) -> None:
+        if self.fmt.currentData() != 'svg':
+            self.print_info.setText('SVG only')
+        elif not self._px110:
+            self.print_info.setText('')
+        elif self._print_pt() is None:
+            self.print_info.setText(f'natural size: font {self.editor.doc.settings.fontsize:g} pt')
+        else:
+            k = build.print_scale(self.editor.doc, self._print_pt())
+            w, h = (v / 110 * 2.54 * k for v in self._px110)
+            self.print_info.setText(f'about {w:.1f} × {h:.1f} cm (scale {k:.2f}); '
+                                    'insert it without a width')
+
     def _update_size(self) -> None:
         if not hasattr(self, 'out_size'):
             return
+        if hasattr(self, 'print_info'):
+            self._update_print_info()
         if self.fmt.currentData() not in ('png', 'jpg', 'tif'):
             self.out_size.setText('<span style="color:gray">vector format - no pixel size</span>')
             return
@@ -201,7 +279,7 @@ class ExportDialog(QDialog):
             errors = build.export_file(self.editor.doc, path, dpi=self.dpi.value(),
                                        transparent=self.transparent.isChecked(),
                                        svg_backend=backend, svg_text=self.svg_text.currentData(),
-                                       max_px=max_px)
+                                       max_px=max_px, print_pt=self._print_pt())
         except Exception as ex:
             QMessageBox.critical(self, 'Export failed', f'{type(ex).__name__}: {ex}')
             return
@@ -213,9 +291,14 @@ class ExportDialog(QDialog):
         s.setValue('export/transparent', 'true' if self.transparent.isChecked() else 'false')
         s.setValue('export/svgbackend', backend)
         s.setValue('export/svgtext', self.svg_text.currentData())
+        s.setValue('export/print_on', 'true' if self.print_on.isChecked() else 'false')
+        s.setValue('export/print_pt', self.print_pt.value())
         s.setValue('export/dir', os.path.dirname(os.path.abspath(path)))
         self.exported = path
         msg = f'Exported {path}'
+        self._update_link(path, ext, backend, max_px)
+        if self.link.isChecked():
+            msg += '  (linked: exported again on every save)'
         if ext in ('png', 'jpg', 'tif'):
             try:
                 from PIL import Image
@@ -227,6 +310,23 @@ class ExportDialog(QDialog):
             msg += f'  ({len(errors)} element(s) skipped - see the code panel)'
         self.editor.message.emit(msg)
         self.accept()
+
+    def _update_link(self, path: str, ext: str, backend: str, max_px: Optional[int]) -> None:
+        ''' Link the drawing to this file (or drop its link to it) '''
+        path = os.path.abspath(path)
+        if self.link.isChecked():
+            link = {'path': path}
+            if ext == 'svg':
+                link.update(svg_backend=backend, svg_text=self.svg_text.currentData(),
+                            print_pt=self._print_pt())
+            if ext in ('png', 'jpg', 'tif'):
+                link.update(dpi=self.dpi.value(), max_px=max_px)
+            if ext in ('png', 'svg', 'pdf', 'tif'):
+                link['transparent'] = self.transparent.isChecked()
+            self.editor.set_export_link({k: v for k, v in link.items() if v is not None})
+        elif self.editor.doc.export and os.path.abspath(
+                build.linked_path(self.editor.doc.export, self.editor.path)) == path:
+            self.editor.set_export_link(None)
 
 
 class ConnectionsDialog(QDialog):
@@ -357,6 +457,13 @@ start with the last grid you used.</td></tr>
 <tr><td colspan="2">Loose wire ends (red ×), near misses (orange rings), unconnected pins (red squares)
 and parts connected to nothing (dashed red box) are marked on the sheet (View → Mark Connection Problems).
 <i>Drawing → Check Connections</i> lists them and closes the gaps.</td></tr>
+<tr><td colspan="2"><b>Figures for documents</b></td></tr>
+<tr><td colspan="2"><i>File → Export Image</i>, SVG: <i>Print size</i> scales the figure so the
+drawing's font comes out at the size you choose. Use the same value for every figure and insert
+them without a width (Typst: <code>image("fig.svg")</code>), and fonts, lines and symbols match
+from figure to figure. <i>Linked figure</i> exports the file again on every save; the link is
+kept in the drawing (<i>Save As</i> makes an unlinked copy). If another program changes the open
+file, SchemStudio reloads it, or asks first when you have unsaved changes.</td></tr>
 <tr><td colspan="2"><b>Annotations</b></td></tr>
 <tr><td colspan="2">Select a part and pick <i>CurrentLabel</i>, <i>CurrentLabelInline</i>,
 <i>VoltageLabelArc</i> or <i>ZLabel</i> from the palette (or the right-click menu).

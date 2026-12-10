@@ -4,16 +4,26 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import re
+from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from . import catalog, connect, geom
+from . import build, catalog, connect, geom
 from .build import junction_id, junction_point, pkey, split_junctions
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT
 from .model import DEFAULT_GRID, Component, Document, History, Settings, Wire
 from .render import Built, Renderer, make_component
+
+
+@dataclass
+class SaveReport:
+    ''' What Editor.save did besides writing the drawing '''
+    figure: Optional[str] = None      # linked figure that was exported again
+    error: Optional[str] = None       # why the linked figure could not be exported
+    unlinked: Optional[str] = None    # figure that a "save as" copy is no longer linked to
 
 
 class Editor(QObject):
@@ -40,6 +50,8 @@ class Editor(QObject):
         self._conn: Optional[connect.Connectivity] = None
         self._saved = ''
         self._saved_grid = self.doc.grid
+        self._saved_export: Optional[dict] = None
+        self.disk_text: Optional[str] = None   # what was last read from / written to self.path
         self._reset_history()
 
     # ------------------------------------------------------------------ core
@@ -50,10 +62,12 @@ class Editor(QObject):
         self.history.reset(snap)
         self._saved = snap
         self._saved_grid = self.doc.grid
+        self._saved_export = copy.deepcopy(self.doc.export)
 
     @property
     def dirty(self) -> bool:
-        return self.history.current != self._saved or abs(self.doc.grid - self._saved_grid) > 1e-12
+        return (self.history.current != self._saved or abs(self.doc.grid - self._saved_grid) > 1e-12
+                or self.doc.export != self._saved_export)
 
     def _rebuild(self) -> None:
         self.built = self.renderer.build_all(self.doc)
@@ -134,6 +148,7 @@ class Editor(QObject):
         self.doc = Document()
         self.doc.grid = self.default_grid
         self.path = None
+        self.disk_text = None
         self.selection = []
         self.renderer = Renderer()
         self._reset_history()
@@ -143,11 +158,13 @@ class Editor(QObject):
 
     def open(self, path: str) -> None:
         with open(path, 'r', encoding='utf-8') as f:
-            doc = Document.from_json(f.read())
+            text = f.read()
+        doc = Document.from_json(text)
         unknown = sorted({c.type for c in doc.components if c.type not in catalog.CATALOG})
         doc.components = [c for c in doc.components if c.type in catalog.CATALOG]
         self.doc = doc
         self.path = path
+        self.disk_text = text
         self.selection = []
         self.renderer = Renderer()
         self._reset_history()
@@ -160,19 +177,56 @@ class Editor(QObject):
     def open_example(self, path: str) -> None:
         self.open(path)
         self.path = None
+        self.disk_text = None
         self._saved = ''
         self.stateChanged.emit()
 
-    def save(self, path: Optional[str] = None) -> None:
+    def save(self, path: Optional[str] = None) -> SaveReport:
+        ''' Write the drawing, then export its linked figure (if it has one).
+            Saving under another name drops the link, so a variant never overwrites the
+            figure of the original.
+        '''
         path = path or self.path
         if not path:
             raise ValueError('No file name')
+        report = SaveReport()
+        if self.doc.export and self.path and os.path.abspath(path) != os.path.abspath(self.path):
+            report.unlinked = build.linked_path(self.doc.export, self.path)
+            self.doc.export = None
+        text = self.doc.to_json()
         with open(path, 'w', encoding='utf-8') as f:
-            f.write(self.doc.to_json())
+            f.write(text)
         self.path = path
+        self.disk_text = text
         self._saved = self.history.current or ''
         self._saved_grid = self.doc.grid
+        self._saved_export = copy.deepcopy(self.doc.export)
         self.stateChanged.emit()
+        if self.doc.export:
+            ok, info = self.update_linked_figure()
+            if ok:
+                report.figure = info
+            else:
+                report.error = info
+        return report
+
+    def set_export_link(self, link: Optional[dict]) -> None:
+        ''' Link a figure file that is exported again on every save (None: no link).
+            Like the grid, the link is saved with the drawing but is not part of undo.
+        '''
+        link = copy.deepcopy(link) if link else None
+        if link == self.doc.export:
+            return
+        self.doc.export = link
+        self.stateChanged.emit()
+
+    def update_linked_figure(self) -> tuple[bool, str]:
+        ''' Export the linked figure now: (True, file) or (False, reason) '''
+        try:
+            path, _errors = build.export_linked(self.doc, self.path)
+        except Exception as ex:
+            return False, f'{type(ex).__name__}: {ex}' if not isinstance(ex, OSError) else str(ex)
+        return True, path
 
     # ------------------------------------------------------------------ undo
     def undo(self) -> None:

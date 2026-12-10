@@ -19,6 +19,8 @@ Command-line export, without the GUI:
 
 ```
 python run.py export my.schem out.png --dpi 300 [--max-px 2000] [--transparent] [--svg-backend svg]
+python run.py export my.schem out.svg --print-pt 7      (font at 7 pt on paper, see below)
+python run.py export my.schem                           (update the figure the drawing is linked to)
 python run.py code my.schem out.py
 ```
 
@@ -40,7 +42,8 @@ python run.py code my.schem out.py
 * **Drawing settings**: themes, IEEE/IEC symbol style, unit, inches-per-unit, fonts, math
   font, line width/style, fill, background, margin, label offset.
 * **Export**: through schemdraw's matplotlib backend (looks exactly like the canvas) or its SVG
-  backend. Copy the image to the clipboard (PNG + SVG) to paste into Word or PowerPoint.
+  backend. Copy the image to the clipboard (PNG + SVG) to paste into Word or PowerPoint. Figures
+  for a thesis or paper can share one print size and stay linked to their drawing (below).
 
 ## Editing
 
@@ -90,6 +93,20 @@ python run.py code my.schem out.py
   use "Restore all" in the drawing settings.
 * View → Show Anchor Names shows schemdraw's anchor names for the selection.
 
+## Figures for documents
+
+* **Print size** (File → Export Image, SVG): scales the figure so the drawing's font comes out at
+  the size you choose, e.g. 7 pt. Export every figure with the same value and insert them without
+  a width (Typst `image("fig.svg")`, LaTeX `\includegraphics{fig}`): fonts, line widths and symbols
+  then match from figure to figure. Scaling each figure to its own width instead gives every
+  figure a different font size.
+* **Linked figure**: tick *Export this file again every time the drawing is saved* and the figure
+  is kept up to date by Ctrl+S. The file name and options are stored in the drawing; *Save As*
+  makes an unlinked copy, so a variant never overwrites the original's figure.
+  `python run.py export my.schem` updates a linked figure from the command line.
+* If another program changes the open `.schem` file, SchemStudio reloads it (keeping zoom and
+  position), or asks first when you have unsaved changes.
+
 ## Files
 
 `.schem` files are JSON (document settings, components, wires). Examples are in
@@ -110,6 +127,15 @@ python run.py code my.schem out.py
 | `canvas.py` | the interactive QGraphicsView |
 | `panels.py` | palette, properties inspector, code view |
 | `dialogs.py`, `app.py` | export dialog, help, main window |
+
+## Tests
+
+```
+python -m unittest
+```
+
+They run without a display (Qt's offscreen platform) and keep their settings in a temporary
+folder, so your own settings are never touched.
 
 ## If something goes wrong
 

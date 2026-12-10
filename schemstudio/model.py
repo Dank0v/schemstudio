@@ -130,6 +130,9 @@ class Document:
         self.wires: list[Wire] = []
         self.hidden_dots: list = []      # [[x, y], ...] automatic junction dots the user removed
         self.grid: float = DEFAULT_GRID  # snap grid: saved with the drawing, not part of undo
+        # linked figure, re-exported on every save: {'path': ..., 'print_pt': ..., 'dpi': ...}
+        # (export_file options).  Saved with the drawing, not part of undo.
+        self.export: Optional[dict] = None
         self._counter = 0
 
     # --- ids and names
@@ -168,7 +171,7 @@ class Document:
 
     # --- serialisation
     def to_dict(self) -> dict:
-        return {
+        d = {
             'app': 'schemstudio',
             'version': FILE_VERSION,
             'grid': self.grid,
@@ -177,6 +180,9 @@ class Document:
             'wires': [w.to_dict() for w in self.wires],
             'hidden_dots': [list(p) for p in self.hidden_dots],
         }
+        if self.export:
+            d['export'] = copy.deepcopy(self.export)
+        return d
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=1)
@@ -189,6 +195,8 @@ class Document:
         except (TypeError, ValueError):
             grid = DEFAULT_GRID
         doc.grid = grid if grid > 0 else DEFAULT_GRID
+        link = d.get('export')
+        doc.export = copy.deepcopy(link) if isinstance(link, dict) and link.get('path') else None
         doc.settings = Settings.from_dict(d.get('settings', {}))
         doc.components = [Component.from_dict(c) for c in d.get('components', [])]
         doc.wires = [Wire.from_dict(w) for w in d.get('wires', [])]
@@ -203,9 +211,11 @@ class Document:
         return cls.from_dict(json.loads(text))
 
     def snapshot(self) -> str:
-        ''' Undo state. The grid is left out: it is a view setting, so undo never changes it. '''
+        ''' Undo state. The grid and the linked figure are left out: they are file settings,
+            so undo never changes them. '''
         d = self.to_dict()
         d.pop('grid', None)
+        d.pop('export', None)
         return json.dumps(d, sort_keys=True)
 
     def restore(self, snap: str) -> None:

@@ -7,7 +7,7 @@ import sys
 import webbrowser
 from typing import Optional
 
-from PySide6.QtCore import QByteArray, QMimeData, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QFileSystemWatcher, QMimeData, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter,
                            QPalette, QPixmap)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
@@ -106,6 +106,15 @@ class MainWindow(QMainWindow):
         self.view.modeChanged.connect(self._mode_changed)
         self.view.editRequested.connect(self._edit_requested)
         self.palette.elementChosen.connect(self._element_chosen)
+
+        # notice when another program changes the open file
+        self._disk_timer = QTimer(self)
+        self._disk_timer.setSingleShot(True)
+        self._disk_timer.setInterval(300)          # writers may save in several steps
+        self._disk_timer.timeout.connect(self._check_disk)
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(lambda _path: self._disk_timer.start())
+        ed.stateChanged.connect(self._watch_file)
 
         geo = self.settings.value('window/geometry')
         if geo is not None:
@@ -582,12 +591,26 @@ class MainWindow(QMainWindow):
         if not self.editor.path:
             return self.save_as()
         try:
-            self.editor.save()
+            report = self.editor.save()
         except Exception as ex:
             QMessageBox.critical(self, 'Save failed', f'{type(ex).__name__}: {ex}')
             return False
-        self.statusBar().showMessage(f'Saved {self.editor.path}', 4000)
+        self._report_save(self.editor.path, report)
         return True
+
+    def _report_save(self, path: str, report) -> None:
+        msg = f'Saved {path}'
+        if report.figure:
+            msg += f'  ·  updated {os.path.basename(report.figure)}'
+        if report.unlinked:
+            msg += (f'  ·  this copy is not linked to {os.path.basename(report.unlinked)} '
+                    '(the original drawing still is)')
+        self.statusBar().showMessage(msg, 8000)
+        if report.error:
+            QMessageBox.warning(self, 'Linked figure not updated',
+                                'The drawing was saved, but its linked figure could not be '
+                                f'exported:\n\n{report.error}\n\n'
+                                'File → Export Image… lets you pick another file or turn the link off.')
 
     def save_as(self) -> bool:
         start = self.editor.path or os.path.join(self.settings.value('file/dir', os.path.expanduser('~')),
@@ -598,13 +621,72 @@ class MainWindow(QMainWindow):
         if not os.path.splitext(path)[1]:
             path += FILE_SUFFIX
         try:
-            self.editor.save(path)
+            report = self.editor.save(path)
         except Exception as ex:
             QMessageBox.critical(self, 'Save failed', f'{type(ex).__name__}: {ex}')
             return False
         self._add_recent(path)
         self.settings.setValue('file/dir', os.path.dirname(os.path.abspath(path)))
-        self.statusBar().showMessage(f'Saved {path}', 4000)
+        self._report_save(path, report)
+        return True
+
+    # ------------------------------------------------------------------ changes made elsewhere
+    def _watch_file(self) -> None:
+        ''' Watch the open file (and only that one) '''
+        path = self.editor.path
+        want = [os.path.abspath(path)] if path and os.path.exists(path) else []
+        have = self._watcher.files()
+        if sorted(have) != want:
+            if have:
+                self._watcher.removePaths(have)
+            if want:
+                self._watcher.addPaths(want)
+
+    def _check_disk(self) -> None:
+        ''' The open file changed on disk: reload it, or ask first if there are unsaved edits '''
+        path = self.editor.path
+        if not path:
+            return
+        self._watch_file()                 # a file that was replaced has to be watched again
+        name = os.path.basename(path)
+        try:
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+        except OSError:
+            self.statusBar().showMessage(f'{name} was moved or deleted by another program; '
+                                         'saving writes it again', 10000)
+            return
+        if text == self.editor.disk_text:
+            return                         # our own save, or nothing really changed
+        if self.editor.dirty and not self._ask_reload(name):
+            self.editor.disk_text = text   # keep my version; ask again only after the next change
+            return
+        if self._reload(path):
+            self.statusBar().showMessage(f'Reloaded {name}: it was changed by another program', 8000)
+
+    def _ask_reload(self, name: str) -> bool:
+        box = QMessageBox(QMessageBox.Warning, 'File changed on disk',
+                          f'{name} was changed by another program.\n\nReload it and lose the '
+                          'unsaved changes made here, or keep your version (saving it will '
+                          'overwrite the other changes)?', parent=self)
+        reload_btn = box.addButton('Reload', QMessageBox.DestructiveRole)
+        box.addButton('Keep my version', QMessageBox.RejectRole)
+        box.exec()
+        return box.clickedButton() is reload_btn
+
+    def _reload(self, path: str) -> bool:
+        ''' Open the file again at the same zoom and position '''
+        center = self.view.mapToScene(self.view.viewport().rect().center())
+        transform = self.view.transform()
+        self.view.set_mode(SELECT)
+        try:
+            self.editor.open(path)
+        except Exception as ex:
+            self.statusBar().showMessage(f'Could not reload {os.path.basename(path)}: '
+                                         f'{type(ex).__name__}: {ex}', 10000)
+            return False
+        self.view.setTransform(transform)
+        self.view.centerOn(center)
         return True
 
     def _add_recent(self, path: str) -> None:

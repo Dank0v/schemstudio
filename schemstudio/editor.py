@@ -9,10 +9,10 @@ from typing import Callable, Iterable, Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from . import catalog, geom
+from . import catalog, connect, geom
 from .build import junction_id, junction_point, pkey, split_junctions
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT
-from .model import Component, Document, History, Settings, Wire
+from .model import DEFAULT_GRID, Component, Document, History, Settings, Wire
 from .render import Built, Renderer, make_component
 
 
@@ -20,11 +20,14 @@ class Editor(QObject):
     changed = Signal()            # document content changed
     selectionChanged = Signal()
     stateChanged = Signal()       # file name / dirty / undo availability
+    gridChanged = Signal(float)   # the snap grid changed (not part of the content / undo)
     message = Signal(str)
 
-    def __init__(self) -> None:
+    def __init__(self, default_grid: float = DEFAULT_GRID) -> None:
         super().__init__()
+        self.default_grid = default_grid if default_grid > 0 else DEFAULT_GRID
         self.doc = Document()
+        self.doc.grid = self.default_grid
         self.history = History()
         self.renderer = Renderer()
         self.selection: list[str] = []
@@ -32,7 +35,11 @@ class Editor(QObject):
         self.built: dict[str, Built] = {}
         self.junction_points: list = []      # automatic junction dots that are drawn
         self.removed_junctions: list = []    # junctions whose dot the user removed
+        self.issues: list = []               # connection problems (connect.find_issues)
+        self.version = 0                     # bumped on every rebuild
+        self._conn: Optional[connect.Connectivity] = None
         self._saved = ''
+        self._saved_grid = self.doc.grid
         self._reset_history()
 
     # ------------------------------------------------------------------ core
@@ -42,10 +49,11 @@ class Editor(QObject):
         snap = self.doc.snapshot()
         self.history.reset(snap)
         self._saved = snap
+        self._saved_grid = self.doc.grid
 
     @property
     def dirty(self) -> bool:
-        return self.history.current != self._saved
+        return self.history.current != self._saved or abs(self.doc.grid - self._saved_grid) > 1e-12
 
     def _rebuild(self) -> None:
         self.built = self.renderer.build_all(self.doc)
@@ -53,6 +61,20 @@ class Editor(QObject):
         self.junction_points, self.removed_junctions = split_junctions(self.doc, pin_sets)
         jids = {junction_id(p) for p in self.junction_points + self.removed_junctions}
         self.selection = [s for s in self.selection if not s.startswith('j:') or s in jids]
+        self.version += 1
+        try:
+            self._conn = connect.Connectivity(self.doc, self.built)
+            self.issues = connect.find_issues(self.doc, self.built, self._conn)
+        except Exception:            # never let the checker break editing
+            import traceback
+            traceback.print_exc()
+            self._conn, self.issues = None, []
+
+    def net_of_wire(self, wid: str) -> Optional[connect.Net]:
+        ''' The net a wire belongs to: its wires and the part pins it reaches '''
+        if self._conn is None or wid not in self._conn.wires:
+            return None
+        return self._conn.net(('w', wid))
 
     def _normalize(self) -> None:
         wires = []
@@ -110,6 +132,7 @@ class Editor(QObject):
     # ------------------------------------------------------------------ files
     def new(self) -> None:
         self.doc = Document()
+        self.doc.grid = self.default_grid
         self.path = None
         self.selection = []
         self.renderer = Renderer()
@@ -148,6 +171,7 @@ class Editor(QObject):
             f.write(self.doc.to_json())
         self.path = path
         self._saved = self.history.current or ''
+        self._saved_grid = self.doc.grid
         self.stateChanged.emit()
 
     # ------------------------------------------------------------------ undo
@@ -431,9 +455,58 @@ class Editor(QObject):
         fn(self.doc.settings)
         self.commit(label)
 
-    def set_grid(self, g: float) -> None:
+    def set_grid(self, g) -> None:
+        ''' Change the snap grid.  It is saved with the drawing but is a view setting:
+            undo leaves it alone, and new drawings start with the last grid used.
+        '''
+        try:
+            g = round(float(g), 6)
+        except (TypeError, ValueError):
+            return
+        if not (0 < g <= 100) or abs(g - self.doc.grid) < 1e-12:
+            return
         self.doc.grid = g
-        self.changed.emit()
+        self.default_grid = g
+        self.gridChanged.emit(g)
+        self.stateChanged.emit()
+
+    # ------------------------------------------------------------------ connection check
+    def fix_connections(self) -> int:
+        ''' Close the near-miss gaps found by the connection check, as one undo step.
+            Returns how many were closed.
+        '''
+        done, tried = 0, set()
+        for _ in range(500):
+            issue = next((i for i in self.issues if i.fix and i.fix not in tried), None)
+            if issue is None:
+                break
+            tried.add(issue.fix)
+            if self._apply_fix(issue.fix):
+                done += 1
+                self._normalize()
+                self._rebuild()
+        if done:
+            self.commit('close gaps')
+        return done
+
+    def _apply_fix(self, fix: tuple) -> bool:
+        if fix[0] == 'part':           # move a part that hangs on the gap alone
+            _, cid, dx, dy = fix
+            c = self.doc.component(cid)
+            if c is None:
+                return False
+            c.x, c.y = round(c.x + dx, 9) + 0.0, round(c.y + dy, 9) + 0.0
+            if c.x2 is not None:
+                c.x2, c.y2 = round(c.x2 + dx, 9) + 0.0, round(c.y2 + dy, 9) + 0.0
+            return True
+        if fix[0] == 'end':            # move a wire end onto the pin / wire it misses
+            _, wid, end, x, y = fix
+            w = self.doc.wire(wid)
+            if w is None:
+                return False
+            w.points = geom.stretch(w.points, {end: [x, y]})
+            return True
+        return False
 
     def reorder(self, ids: Iterable[str], front: bool) -> None:
         ''' Bring to front / send to back (drawing order) '''

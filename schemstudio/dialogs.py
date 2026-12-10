@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QPointF, QSettings, Qt, QTimer
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QRadioButton, QSpinBox, QTextBrowser,
-                               QVBoxLayout, QWidget)
+                               QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton,
+                               QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import build
 from .editor import Editor
@@ -229,10 +229,86 @@ class ExportDialog(QDialog):
         self.accept()
 
 
+class ConnectionsDialog(QDialog):
+    ''' Lists loose wire ends, near misses and unconnected parts, and closes the gaps.
+        Not modal: it follows the drawing while you edit.
+    '''
+    KINDS = {'gap': ('Gap', QColor(230, 110, 0)), 'loose': ('Loose end', QColor(200, 20, 20)),
+             'open': ('Not connected', QColor(200, 20, 20))}
+
+    def __init__(self, editor: Editor, view, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Check connections')
+        self.resize(560, 360)
+        self.editor, self.view = editor, view
+        self.issues: list = []
+        lay = QVBoxLayout(self)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        lay.addWidget(self.summary)
+        self.list = QListWidget()
+        lay.addWidget(self.list)
+        note = QLabel('<span style="color:gray">Click a line to select and show it. Gaps are points '
+                      'closer than 0.1 that do not touch; closing one moves the wire end, or the part '
+                      'when nothing else is connected to it (one undo step). Problems are also marked '
+                      'on the sheet (View → Mark Connection Problems).</span>')
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        row = QHBoxLayout()
+        self.fix_btn = QPushButton()
+        close = QPushButton('Close')
+        row.addWidget(self.fix_btn)
+        row.addStretch(1)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.list.currentRowChanged.connect(self._show)
+        self.fix_btn.clicked.connect(self._fix)
+        close.clicked.connect(self.close)
+        editor.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.issues = list(self.editor.issues)
+        self.list.blockSignals(True)
+        self.list.clear()
+        for it in self.issues:
+            kind, color = self.KINDS.get(it.kind, (it.kind, QColor('black')))
+            item = QListWidgetItem(f'{kind}:  {it.text}')
+            item.setForeground(color)
+            self.list.addItem(item)
+        self.list.blockSignals(False)
+        n_fix = sum(1 for i in self.issues if i.fix)
+        self.fix_btn.setText(f'Close {n_fix} gap{"s" if n_fix != 1 else ""}' if n_fix else 'Close gaps')
+        self.fix_btn.setEnabled(n_fix > 0)
+        if not self.issues:
+            self.summary.setText('<b>No problems found.</b> Every wire end is connected, nothing almost '
+                                 'touches, and no part is left unconnected.')
+        else:
+            counts = {}
+            for i in self.issues:
+                counts[i.kind] = counts.get(i.kind, 0) + 1
+            words = {'gap': ('gap', 'gaps'), 'loose': ('loose wire end', 'loose wire ends'),
+                     'open': ('unconnected', 'unconnected')}
+            parts = [f'{counts[k]} {words[k][counts[k] != 1]}' for k in words if k in counts]
+            self.summary.setText('<b>' + ', '.join(parts) + '</b>')
+
+    def _show(self, row: int) -> None:
+        if 0 <= row < len(self.issues):
+            it = self.issues[row]
+            self.editor.set_selection(it.ids)
+            self.view.centerOn(QPointF(it.pos[0], -it.pos[1]))
+
+    def _fix(self) -> None:
+        n = self.editor.fix_connections()
+        self.editor.message.emit(f'Closed {n} gap{"s" if n != 1 else ""}' if n else 'Nothing to close')
+
+
 HELP = '''
 <h3>SchemStudio - quick guide</h3>
 <p>Pick a part in the <b>palette</b> (left) and click on the sheet to place it. Parts snap to the
-grid, and a part's pins snap onto nearby pins, so parts can be joined directly.
+grid, and a part's pins snap onto nearby pins and wire ends (when placing and when moving), so
+parts can be joined directly. Dashed purple guides show when a pin lines up with another pin
+horizontally or vertically; the part snaps to that line.
 Press <b>W</b> to draw wires: click to start, click to add corners, click a pin or another wire to
 finish. Wires ending on wires or on pins with 3+ connections get junction dots automatically.</p>
 <p>Everything you draw is a real schemdraw element: the <b>Properties</b> panel (right) shows
@@ -254,12 +330,13 @@ Use <b>File → Export image</b> for PNG, SVG, PDF, EPS, JPG or TIFF.</p>
 <tr><td>Click, Ctrl+click</td><td>Select, add to selection</td></tr>
 <tr><td>Drag on empty space</td><td>Box select (left→right: inside only, right→left: touching)</td></tr>
 <tr><td>Drag a part</td><td>Move - connected wires follow</td></tr>
-<tr><td>Drag a selected wire</td><td>Move that segment sideways; drag a corner handle to move it; Shift+drag moves the wire</td></tr>
+<tr><td>Drag a selected wire</td><td>Move that segment sideways; drag a corner handle to move it; Shift+drag moves the whole wire</td></tr>
 <tr><td>Drag an end handle</td><td>On a selected resistor, diode, capacitor... (the small squares): change the
 length of that lead - the body stays put. Also in Properties → Length / Start lead / End lead.</td></tr>
 <tr><td>Click a junction dot, Del</td><td>Remove that automatic dot (double-click toggles it). A removed dot
 leaves a faint dashed ring on screen only; double-click it, or use Drawing settings → Restore all, to bring it back.</td></tr>
-<tr><td>Arrow keys</td><td>Nudge selection by one grid step (Shift: 4 steps)</td></tr>
+<tr><td>Arrow keys</td><td>Nudge selection by one grid step (Shift: 4 steps, Alt: a quarter step)</td></tr>
+<tr><td>Select a wire</td><td>Its whole net is highlighted in orange, and the status bar lists the part pins it reaches</td></tr>
 <tr><td>Double-click</td><td>Edit the part's label</td></tr>
 <tr><td>Del</td><td>Delete</td></tr>
 <tr><td>Ctrl+C / X / V / D</td><td>Copy / cut / paste / duplicate</td></tr>
@@ -268,6 +345,18 @@ leaves a faint dashed ring on screen only; double-click it, or use Drawing setti
 <tr><td>Wheel</td><td>Zoom (Shift+wheel / Alt+wheel scroll)</td></tr>
 <tr><td>Middle-drag</td><td>Pan</td></tr>
 <tr><td>F / Home</td><td>Zoom to fit</td></tr>
+<tr><td colspan="2"><b>Grid and snapping</b></td></tr>
+<tr><td>Grid box (status bar)</td><td>Snap grid: 1.5, 1, 0.5, 0.25, 0.125 or any typed value. 0.25 and
+0.125 fit schemdraw's sizes (opamp inputs sit 0.625 from the output, FET gates 0.75 from source and
+drain); 0.1 does not. The grid is saved with the drawing, undo leaves it alone, and new drawings
+start with the last grid you used.</td></tr>
+<tr><td>[ / ]</td><td>Finer / coarser grid</td></tr>
+<tr><td>Hold Alt</td><td>Snap to a quarter of the grid while dragging, placing or drawing wires</td></tr>
+<tr><td>Ctrl+Shift+G</td><td>Snap to grid on / off (pins still snap onto pins)</td></tr>
+<tr><td colspan="2"><b>Checking</b></td></tr>
+<tr><td colspan="2">Loose wire ends (red ×), near misses (orange rings), unconnected pins (red squares)
+and parts connected to nothing (dashed red box) are marked on the sheet (View → Mark Connection Problems).
+<i>Drawing → Check Connections</i> lists them and closes the gaps.</td></tr>
 <tr><td colspan="2"><b>Annotations</b></td></tr>
 <tr><td colspan="2">Select a part and pick <i>CurrentLabel</i>, <i>CurrentLabelInline</i>,
 <i>VoltageLabelArc</i> or <i>ZLabel</i> from the palette (or the right-click menu).

@@ -10,6 +10,12 @@ from typing import Any, Optional
 FILE_VERSION = 1
 FILE_SUFFIX = '.schem'
 
+# Snap grid choices (drawing units). schemdraw sizes come in halves, quarters and eighths
+# (opamp inputs 0.625 from the output, FET gates 0.75 from source and drain), so the finer
+# steps halve the grid instead of going decimal: on a 0.1 grid those pins never line up.
+GRID_PRESETS = (1.5, 1.0, 0.5, 0.25, 0.125)
+DEFAULT_GRID = 0.5
+
 # schemdraw.theme() colors: name -> (line color, background)
 THEMES: dict[str, tuple[str, str]] = {
     'default': ('black', 'white'),
@@ -123,7 +129,7 @@ class Document:
         self.components: list[Component] = []
         self.wires: list[Wire] = []
         self.hidden_dots: list = []      # [[x, y], ...] automatic junction dots the user removed
-        self.grid: float = 0.5
+        self.grid: float = DEFAULT_GRID  # snap grid: saved with the drawing, not part of undo
         self._counter = 0
 
     # --- ids and names
@@ -178,7 +184,11 @@ class Document:
     @classmethod
     def from_dict(cls, d: dict) -> 'Document':
         doc = cls()
-        doc.grid = float(d.get('grid', 0.5))
+        try:
+            grid = float(d.get('grid', DEFAULT_GRID))
+        except (TypeError, ValueError):
+            grid = DEFAULT_GRID
+        doc.grid = grid if grid > 0 else DEFAULT_GRID
         doc.settings = Settings.from_dict(d.get('settings', {}))
         doc.components = [Component.from_dict(c) for c in d.get('components', [])]
         doc.wires = [Wire.from_dict(w) for w in d.get('wires', [])]
@@ -193,13 +203,15 @@ class Document:
         return cls.from_dict(json.loads(text))
 
     def snapshot(self) -> str:
-        return json.dumps(self.to_dict(), sort_keys=True)
+        ''' Undo state. The grid is left out: it is a view setting, so undo never changes it. '''
+        d = self.to_dict()
+        d.pop('grid', None)
+        return json.dumps(d, sort_keys=True)
 
     def restore(self, snap: str) -> None:
         other = Document.from_json(snap)
         self.settings, self.components, self.wires = other.settings, other.components, other.wires
         self.hidden_dots = other.hidden_dots
-        self.grid = other.grid
         self._counter = max(self._counter, other._counter)
 
 

@@ -6,9 +6,9 @@ import json
 import re
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QMimeData, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QMimeData, QRegularExpression, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QDrag, QFont, QFontDatabase, QIcon, QPixmap,
-                           QSyntaxHighlighter, QTextCharFormat)
+                           QRegularExpressionValidator, QSyntaxHighlighter, QTextCharFormat)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
@@ -20,7 +20,7 @@ from .build import generate_code, junction_point
 from .canvas import MIME
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT, ParamSpec
 from .editor import Editor
-from .model import THEMES, Component, new_label
+from .model import GRID_PRESETS, THEMES, Component, new_label
 from .render import Renderer, thumbnail
 
 LS_CHOICES = [('(default)', None), ('solid  -', '-'), ('dashed  --', '--'),
@@ -160,6 +160,68 @@ class Palette(QWidget):
 # Small editor widgets
 # ---------------------------------------------------------------------------
 
+class NumBox(QDoubleSpinBox):
+    ''' Number field that shows 2.5 rather than 2.500 and always uses a decimal point '''
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setLocale(QLocale.c())
+
+    def textFromValue(self, v: float) -> str:
+        s = f'{v:.{self.decimals()}f}'
+        if '.' in s:
+            s = s.rstrip('0').rstrip('.')
+        return '0' if s in ('', '-0') else s
+
+
+class GridCombo(QComboBox):
+    ''' Snap grid chooser: presets or any typed value, kept in step with the document '''
+
+    def __init__(self, editor: Editor, parent=None):
+        super().__init__(parent)
+        self.editor = editor
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.setCompleter(None)     # inline completion would turn a typed 0.2 into 0.25, 1 into 1.5
+        for g in GRID_PRESETS:
+            self.addItem(f'{g:g}', g)
+        # digits only; the range is checked on Enter, so 0 or 500 snap back instead of sticking
+        self.lineEdit().setValidator(
+            QRegularExpressionValidator(QRegularExpression(r'\d{0,3}([.,]\d{0,6})?'), self))
+        self.setMinimumContentsLength(5)
+        self.setToolTip('Snap grid in drawing units: pick one or type a value.\n'
+                        '[ / ] on the sheet: finer / coarser.  Hold Alt while dragging for a quarter step.')
+        self.activated.connect(self._chosen)
+        self.lineEdit().editingFinished.connect(self._typed)
+        editor.gridChanged.connect(self.sync)
+        editor.changed.connect(self.sync)
+        self.sync()
+
+    def sync(self, *_args, force: bool = False) -> None:
+        if self.lineEdit().hasFocus() and not force:
+            return
+        g = self.editor.doc.grid
+        self.blockSignals(True)
+        i = next((i for i in range(self.count()) if abs(self.itemData(i) - g) < 1e-9), -1)
+        if i >= 0:
+            self.setCurrentIndex(i)
+        self.setEditText(f'{g:g}')
+        self.blockSignals(False)
+
+    def _chosen(self, i: int) -> None:
+        self.editor.set_grid(self.itemData(i))
+        self.sync()
+
+    def _typed(self) -> None:
+        try:
+            g = float(self.currentText().strip().replace(',', '.'))
+        except ValueError:
+            g = 0.0
+        if g > 0:
+            self.editor.set_grid(g)
+        self.sync(force=True)       # shows the grid in use (also after an invalid entry)
+
+
 class ColorEdit(QWidget):
     committed = Signal(object)   # str or None
 
@@ -284,7 +346,11 @@ class Inspector(QScrollArea):
         self._build_timer.timeout.connect(self._do_build)
         editor.selectionChanged.connect(self.update_view)
         editor.changed.connect(self.update_view)
+        editor.gridChanged.connect(self._grid_changed)
         self.update_view(immediate=True)
+
+    def _grid_changed(self, _g: float) -> None:
+        self.update_view()
 
     # ---------------------------------------------------------------- structure
     def _structure_key(self):
@@ -367,10 +433,12 @@ class Inspector(QScrollArea):
 
     def f_float(self, get: Callable, put: Callable, step=0.1, decimals=3, lo=-1e5, hi=1e5,
                 special: Optional[str] = None, tip: str = '') -> QDoubleSpinBox:
-        sb = QDoubleSpinBox()
+        ''' step: a number, or a function giving it (e.g. the current grid) '''
+        sb = NumBox()
         sb.setDecimals(decimals)
         sb.setRange(lo, hi)
-        sb.setSingleStep(step)
+        if not callable(step):
+            sb.setSingleStep(step)
         sb.setKeyboardTracking(False)
         sb.setToolTip(tip)
         if special:
@@ -378,6 +446,8 @@ class Inspector(QScrollArea):
         state = {'last': None}
 
         def refresh():
+            if callable(step):
+                sb.setSingleStep(step())
             if sb.hasFocus():
                 return
             v = get()
@@ -659,10 +729,7 @@ class Inspector(QScrollArea):
             restore.setEnabled(n > 0)
         self._reg(refresh_removed)
         sec.form.addRow('', row)
-        sec.form.addRow('Grid', self.f_combo([('0.1', 0.1), ('0.25', 0.25), ('0.5', 0.5), ('1', 1.0),
-                                              ('1.5', 1.5)],
-                                             lambda: ed.doc.grid, lambda v: ed.set_grid(v or 0.5),
-                                             tip='Snap grid (drawing units)'))
+        sec.form.addRow('Grid', GridCombo(ed))
         n = QLabel(f'<span style="color:gray">{len(ed.doc.components)} parts, '
                    f'{len(ed.doc.wires)} wires</span>')
         self.lay.addWidget(n)
@@ -701,7 +768,8 @@ class Inspector(QScrollArea):
         # ---- placement
         sec = Section('Placement')
         self.lay.addWidget(sec)
-        g = ed.doc.grid or 0.5
+        g = lambda: ed.doc.grid or 0.5      # noqa: E731 - step of the position fields
+        g2 = lambda: (ed.doc.grid or 0.5) / 2   # noqa: E731
 
         def setter(attr, label):
             return lambda v: self._upd(cid, label, lambda cc: setattr(cc, attr, v))
@@ -710,9 +778,9 @@ class Inspector(QScrollArea):
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             h.addWidget(QLabel('x'))
-            h.addWidget(self.f_float(lambda: c().x, setter('x', 'move'), step=g))
+            h.addWidget(self.f_float(lambda: c().x, setter('x', 'move'), step=g, decimals=5))
             h.addWidget(QLabel('y'))
-            h.addWidget(self.f_float(lambda: c().y, setter('y', 'move'), step=g))
+            h.addWidget(self.f_float(lambda: c().y, setter('y', 'move'), step=g, decimals=5))
             sec.form.addRow('Position', row)
             rot = QWidget()
             h = QHBoxLayout(rot)
@@ -755,18 +823,19 @@ class Inspector(QScrollArea):
                 def geo(i):
                     def f():
                         v = ed.lead_geometry(cid)
-                        return round(v[i] if i else v[0] + v[1] + v[2], 4) if v else None
+                        return round(v[i] if i else v[0] + v[1] + v[2], 5) if v else None
                     return f
                 body = ed.lead_geometry(cid)[0]
                 sec.form.addRow('Length', self.f_float(
-                    geo(0), lambda v: ed.set_leads(cid, total=v), step=g, lo=round(body, 3), hi=1000,
+                    geo(0), lambda v: ed.set_leads(cid, total=v), step=g, decimals=5,
+                    lo=round(body, 5), hi=1000,
                     tip=f'.length(): total length, body ({body:g}) plus both leads. '
                         'Or drag the square handles at the ends of the selected part.'))
                 sec.form.addRow('Start lead', self.f_float(
-                    geo(1), lambda v: ed.set_leads(cid, start=v), step=g / 2, lo=0, hi=1000,
+                    geo(1), lambda v: ed.set_leads(cid, start=v), step=g2, decimals=5, lo=0, hi=1000,
                     tip='Wire length sticking out at the start (.length() and .shift())'))
                 sec.form.addRow('End lead', self.f_float(
-                    geo(2), lambda v: ed.set_leads(cid, end=v), step=g / 2, lo=0, hi=1000,
+                    geo(2), lambda v: ed.set_leads(cid, end=v), step=g2, decimals=5, lo=0, hi=1000,
                     tip='Wire length sticking out at the end (.length() and .shift())'))
         elif spec.kind in (TWOPOINT, RECT):
             for lbl, ax, ay in (('Start', 'x', 'y'), ('End', 'x2', 'y2')):
@@ -774,9 +843,11 @@ class Inspector(QScrollArea):
                 h = QHBoxLayout(row)
                 h.setContentsMargins(0, 0, 0, 0)
                 h.addWidget(QLabel('x'))
-                h.addWidget(self.f_float(lambda a=ax: getattr(c(), a), setter(ax, 'move'), step=g))
+                h.addWidget(self.f_float(lambda a=ax: getattr(c(), a), setter(ax, 'move'), step=g,
+                                         decimals=5))
                 h.addWidget(QLabel('y'))
-                h.addWidget(self.f_float(lambda a=ay: getattr(c(), a), setter(ay, 'move'), step=g))
+                h.addWidget(self.f_float(lambda a=ay: getattr(c(), a), setter(ay, 'move'), step=g,
+                                         decimals=5))
                 sec.form.addRow(lbl, row)
         else:
             names = ', '.join((ed.doc.component(t).name or ed.doc.component(t).type.split('.')[-1])

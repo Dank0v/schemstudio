@@ -52,16 +52,35 @@ python run.py code my.schem out.py
 | Ctrl+R / Ctrl+Shift+R | rotate CCW / CW (while placing or on the selection) |
 | Ctrl+E / Ctrl+F | mirror left-right / flip up-down |
 | Del, Ctrl+C/X/V/D, Ctrl+Z/Y | edit |
+| arrows (Shift: ×4, Alt: ¼) | nudge the selection by one grid step |
+| [ / ] | finer / coarser grid |
+| hold Alt | snap to a quarter of the grid while dragging, placing or drawing wires |
+| Ctrl+Shift+G | snap to grid on / off |
 | wheel, middle-drag, F | zoom, pan, fit |
 
-* Parts snap to the grid, and a part's pins snap onto nearby pins, so parts can be chained
-  directly the way schemdraw scripts do.
-* schemdraw symbols are defined by anchors, not on a grid (a BJT collector sits at
-  (0.75, 0.7) from its base), so some pins fall between grid points. Wires snap to pins, and
-  while drawing a wire the cursor locks to the previous point's x/y so wires leaving an
-  off-grid pin stay straight.
+* **Grid**: the Grid box in the status bar takes a preset (1.5, 1, 0.5, 0.25, 0.125) or any
+  typed value; `[` and `]` step through the presets. The grid is saved with the drawing (it is
+  not part of undo), and new drawings start with the last grid you used. The finer steps halve
+  rather than go decimal because schemdraw sizes come in halves, quarters and eighths (opamp
+  inputs sit 0.625 from the output, FET gates 0.75 from source and drain): on a 0.1 grid those
+  pins never line up.
+* Parts snap to the grid, and a part's pins snap onto nearby pins and wire ends, both when placing
+  and when moving, so parts can be chained directly the way schemdraw scripts do.
+* schemdraw symbols are defined by anchors, not on a grid (a FET gate sits 1.37 from its
+  drain-source line, an opamp output 2.17 from its inputs), so some pins fall between grid points.
+  Wires snap to pins, and a dragged part or wire point also lines up with the x or y of a nearby
+  pin, shown by a dashed purple guide. While drawing a wire the cursor locks to the previous
+  point's x/y, so wires leaving an off-grid pin stay straight.
 * Moving or rotating a part drags the ends of its wires along and keeps them orthogonal. Dragging a
-  selected wire moves the segment sideways; dragging a corner handle moves the corner.
+  selected wire moves the segment sideways; dragging a corner handle moves the corner;
+  Shift+drag moves the whole wire.
+* **Connection check**: problems are marked on the sheet while you draw: loose wire ends (red ×),
+  near misses where a wire end or pin stops just short of a pin or wire (orange rings), unconnected
+  pins of two-terminal parts (red squares) and parts connected to nothing (dashed red box).
+  Drawing → Check Connections lists them, shows each one on click, and *Close gaps* moves the parts
+  or wire ends so they really touch (one undo step). A near miss looks connected in the export but
+  is not one net.
+* Selecting a wire highlights its whole net and lists the connected pins in the status bar.
 * Lead length of two-terminal parts (resistors, diodes, capacitors...): select the part and drag
   the square handle at either end, or set Length / Start lead / End lead in Properties. The body
   stays in place; this becomes schemdraw's `.length()` and `.shift()`.
@@ -86,6 +105,8 @@ python run.py code my.schem out.py
 | `qtfigure.py` | a schemdraw Figure backend that records Qt paths, with matplotlib's text engine for `$math$` |
 | `render.py` | cached per-component building for the canvas, thumbnails |
 | `editor.py` | editing operations (add, move with wire rubber-banding, rotate, copy/paste, undo, files) |
+| `connect.py` | nets (which pins and wires touch), connection problems and gap fixes |
+| `geom.py` | wire geometry, snap and alignment lookups |
 | `canvas.py` | the interactive QGraphicsView |
 | `panels.py` | palette, properties inspector, code view |
 | `dialogs.py`, `app.py` | export dialog, help, main window |
@@ -93,8 +114,8 @@ python run.py code my.schem out.py
 ## If something goes wrong
 
 The GUI has no console. Python errors are shown in the status bar and appended to
-`%USERPROFILE%\.schemstudio\error.log`. A hard crash writes a stack trace to
-`%USERPROFILE%\.schemstudio\crash.log`.
+`~/.schemstudio/error.log` (`%USERPROFILE%\.schemstudio\error.log` on Windows). A hard crash
+writes a stack trace to `crash.log` in the same folder.
 
 ## Known schemdraw quirk
 

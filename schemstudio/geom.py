@@ -1,9 +1,62 @@
 ''' Small geometry helpers for wires (drawing coordinates, y up). '''
 from __future__ import annotations
 
+import bisect
 import math
 
 EPS = 1e-6
+
+
+def on_grid(v: float, g: float) -> bool:
+    return g > 0 and abs(v / g - round(v / g)) < 1e-6
+
+
+class SnapIndex:
+    ''' Points to snap onto, and reference points to line up with.
+
+        points: [(x, y, tag)] that a dragged point snaps onto (pins, wire ends)
+        refs:   [(x, y, tag)] for alignment guides (pins)
+        tag is the owner (component or wire id), so a query can skip what is being moved.
+    '''
+
+    def __init__(self, points=(), refs=()) -> None:
+        self._pts = sorted(((float(x), float(y), t) for x, y, t in points), key=lambda p: p[0])
+        self._px = [p[0] for p in self._pts]
+        refs = [(float(x), float(y), t) for x, y, t in refs]
+        self._refs = (sorted(refs, key=lambda r: r[0]), sorted(refs, key=lambda r: r[1]))
+        self._keys = ([r[0] for r in self._refs[0]], [r[1] for r in self._refs[1]])
+
+    def nearest(self, x: float, y: float, tol: float, skip=frozenset()):
+        ''' (distance, (x, y)) of the closest point within tol, or None '''
+        best = None
+        i = bisect.bisect_left(self._px, x - tol)
+        while i < len(self._pts) and self._px[i] <= x + tol:
+            px, py, tag = self._pts[i]
+            i += 1
+            if tag in skip:
+                continue
+            d = math.hypot(px - x, py - y)
+            if d <= tol and (best is None or d < best[0]):
+                best = (d, (px, py))
+        return best
+
+    def line_up(self, axis: int, v: float, tol: float, near=None, skip=frozenset()):
+        ''' Reference point whose x (axis 0) or y (axis 1) is closest to v, within tol:
+            (distance, (x, y)) or None.  Among equally close ones, the one nearest to
+            `near` on the other axis, which keeps the guide line short.
+        '''
+        items, keys = self._refs[axis], self._keys[axis]
+        best = None
+        i = bisect.bisect_left(keys, v - tol)
+        while i < len(items) and keys[i] <= v + tol:
+            r = items[i]
+            i += 1
+            if r[2] in skip:
+                continue
+            k = (round(abs(r[axis] - v), 9), abs(r[1 - axis] - near) if near is not None else 0.0)
+            if best is None or k < best[0]:
+                best = (k, r)
+        return None if best is None else (best[0][0], (best[1][0], best[1][1]))
 
 
 def same(a, b) -> bool:

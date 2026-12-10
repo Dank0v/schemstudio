@@ -10,15 +10,15 @@ from typing import Optional
 from PySide6.QtCore import QByteArray, QMimeData, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter,
                            QPalette, QPixmap)
-from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QLabel, QMainWindow,
-                               QMenu, QMessageBox, QToolBar)
+from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
+                               QMainWindow, QMenu, QMessageBox, QToolBar, QToolButton)
 
 from . import __version__, build, catalog
 from .canvas import PICK, PLACE, SELECT, TWOPT, WIRE, SchematicView
-from .dialogs import ExportDialog, HelpDialog
+from .dialogs import ConnectionsDialog, ExportDialog, HelpDialog
 from .editor import Editor
-from .model import FILE_SUFFIX, THEMES
-from .panels import CodeView, Inspector, Palette
+from .model import DEFAULT_GRID, FILE_SUFFIX, GRID_PRESETS, THEMES
+from .panels import CodeView, GridCombo, Inspector, Palette
 from .render import thumbnail
 
 EXAMPLES_DIR = os.path.join(os.path.dirname(__file__), 'examples')
@@ -65,8 +65,9 @@ class MainWindow(QMainWindow):
     def __init__(self, path: Optional[str] = None):
         super().__init__()
         self.settings = QSettings()
-        self.editor = Editor()
+        self.editor = Editor(default_grid=self._float_setting('grid/default', DEFAULT_GRID))
         self.view = SchematicView(self.editor)
+        self._conn_dialog: Optional[ConnectionsDialog] = None
         self.setCentralWidget(self.view)
         self.setWindowIcon(app_icon())
         self.resize(1400, 900)
@@ -86,18 +87,17 @@ class MainWindow(QMainWindow):
         self.coord_label = QLabel()
         self.zoom_label = QLabel()
         self.coord_label.setMinimumWidth(150)
-        sb = self.statusBar()
-        sb.addWidget(self.hint_label, 1)
-        sb.addPermanentWidget(self.coord_label)
-        sb.addPermanentWidget(self.zoom_label)
 
         self._build_actions()
         self._build_menus()
         self._build_toolbar()
+        self._build_statusbar()
+        self._restore_view_prefs()
 
         # signals
         ed = self.editor
         ed.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        ed.gridChanged.connect(self._grid_changed)
         ed.stateChanged.connect(self._update_state)
         ed.selectionChanged.connect(self._update_state)
         self.view.hint.connect(self.hint_label.setText)
@@ -121,6 +121,50 @@ class MainWindow(QMainWindow):
         self.view.setFocus()
 
     # ------------------------------------------------------------------ setup
+    def _float_setting(self, key: str, default: float) -> float:
+        try:
+            v = float(self.settings.value(key, default))
+        except (TypeError, ValueError):
+            return default
+        return v if v > 0 else default
+
+    def _build_statusbar(self) -> None:
+        sb = self.statusBar()
+        sb.addWidget(self.hint_label, 1)
+        sb.addPermanentWidget(QLabel('Grid'))
+        self.grid_box = GridCombo(self.editor)
+        self.grid_box.lineEdit().returnPressed.connect(self.view.setFocus)
+        self.grid_box.activated.connect(lambda _i: self.view.setFocus())
+        sb.addPermanentWidget(self.grid_box)
+        snap = QToolButton()
+        snap.setDefaultAction(self.a_snap)
+        snap.setAutoRaise(True)
+        sb.addPermanentWidget(snap)
+        sb.addPermanentWidget(self.coord_label)
+        sb.addPermanentWidget(self.zoom_label)
+
+    def _restore_view_prefs(self) -> None:
+        ''' View toggles are remembered between sessions '''
+        for key, action in self._view_prefs():
+            v = self.settings.value(key)
+            if v is not None:
+                action.setChecked(str(v).lower() in ('true', '1'))
+        self.view.show_grid = self.a_grid.isChecked()
+        self.view.snap_on = self.a_snap.isChecked()
+        self.view.show_pins = self.a_pins.isChecked()
+        self.view.show_problems = self.a_problems.isChecked()
+        self.view.highlight_nets = self.a_nets.isChecked()
+        self.view.resetCachedContent()
+
+    def _view_prefs(self) -> list:
+        return [('view/grid', self.a_grid), ('view/snap', self.a_snap), ('view/pins', self.a_pins),
+                ('view/problems', self.a_problems), ('view/nets', self.a_nets)]
+
+    def _save_view_pref(self, action: QAction) -> None:
+        for key, a in self._view_prefs():
+            if a is action:
+                self.settings.setValue(key, 'true' if a.isChecked() else 'false')
+
     def _dock(self, title, widget, area, name) -> QDockWidget:
         d = QDockWidget(title, self)
         d.setObjectName(name)
@@ -198,10 +242,27 @@ class MainWindow(QMainWindow):
         self.a_fit = A('Zoom to &Fit', self.view.fit_all, ['F', 'Home'], canvas_only=True)
         self.a_grid = A('Show &Grid', self._toggle_grid, 'Ctrl+G', checkable=True)
         self.a_grid.setChecked(True)
-        self.a_snap = A('&Snap to Grid', self._toggle_snap, None, checkable=True)
+        self.a_snap = A('&Snap to Grid', self._toggle_snap, 'Ctrl+Shift+G', checkable=True,
+                        tip='Snap to the grid (pins still snap onto pins)')
+        self.a_snap.setIconText('Snap')
         self.a_snap.setChecked(True)
-        self.a_pins = A('Show Unconnected &Pins', self._toggle_pins, None, checkable=True)
+        self.a_pins = A('Show Unconnected &Pins', self._toggle_pins, None, checkable=True,
+                        tip='Red squares on free pins of the part under the cursor, and of all parts '
+                            'while placing or drawing wires')
         self.a_pins.setChecked(True)
+        self.a_problems = A('&Mark Connection Problems', self._toggle_problems, None, checkable=True,
+                            tip='Always mark loose wire ends, near misses and unconnected parts')
+        self.a_problems.setChecked(True)
+        self.a_nets = A('&Highlight Net of Selected Wire', self._toggle_nets, None, checkable=True,
+                        tip='Selecting a wire highlights every wire and pin connected to it')
+        self.a_nets.setChecked(True)
+        self.a_grid_finer = A('&Finer Grid', lambda: self._step_grid(-1), '[', canvas_only=True,
+                              tip='Next smaller grid')
+        self.a_grid_coarser = A('&Coarser Grid', lambda: self._step_grid(1), ']', canvas_only=True,
+                                tip='Next larger grid')
+        self.a_grid_custom = A('C&ustom…', self._custom_grid, None, tip='Type any grid size')
+        self.a_check = A('&Check Connections…', self._check_connections, None,
+                         tip='List loose wire ends, near misses and unconnected parts')
         self.a_anchors = A('Show &Anchor Names (selection)', self._toggle_anchors, 'Ctrl+Shift+A',
                            checkable=True, tip='Show schemdraw anchor names of the selected parts')
         self.a_settings = A('Drawing &Settings', self._show_settings, None,
@@ -252,15 +313,19 @@ class MainWindow(QMainWindow):
         m = mb.addMenu('&View')
         m.addActions([self.a_zin, self.a_zout, self.a_fit])
         m.addSeparator()
-        m.addActions([self.a_grid, self.a_snap, self.a_pins, self.a_anchors])
-        gm = m.addMenu('Grid Size')
+        m.addActions([self.a_grid, self.a_snap, self.a_pins, self.a_problems, self.a_nets,
+                      self.a_anchors])
+        gm = m.addMenu('Grid Si&ze')
         self.grid_group = QActionGroup(self)
-        for g in (0.1, 0.25, 0.5, 1.0):
+        for g in GRID_PRESETS:
             a = QAction(f'{g:g}', self, checkable=True)
+            a.setData(g)
             a.triggered.connect(lambda _=False, v=g: self._set_grid(v))
             self.grid_group.addAction(a)
             gm.addAction(a)
-        gm.aboutToShow.connect(lambda: [a.setChecked(float(a.text()) == self.editor.doc.grid)
+        gm.addSeparator()
+        gm.addActions([self.a_grid_finer, self.a_grid_coarser, self.a_grid_custom])
+        gm.aboutToShow.connect(lambda: [a.setChecked(abs(a.data() - self.editor.doc.grid) < 1e-9)
                                         for a in self.grid_group.actions()])
         m.addSeparator()
         for d in (self.palette_dock, self.inspector_dock, self.code_dock):
@@ -279,6 +344,8 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, v=val: self.editor.update_settings(
                 lambda s: setattr(s, 'style', v), 'symbol style'))
             sm.addAction(a)
+        m.addSeparator()
+        m.addAction(self.a_check)
 
         m = mb.addMenu('&Help')
         m.addActions([self.a_help, self.a_docs, self.a_about])
@@ -388,20 +455,67 @@ class MainWindow(QMainWindow):
 
     def _set_grid(self, g: float) -> None:
         self.editor.set_grid(g)
-        self.view.resetCachedContent()
+
+    def _grid_changed(self, g: float) -> None:
+        self.settings.setValue('grid/default', g)      # new drawings start with this grid
         self.statusBar().showMessage(f'Grid {g:g}', 3000)
+
+    def _step_grid(self, direction: int) -> None:
+        ''' [ / ]: next smaller / larger preset '''
+        g = self.editor.doc.grid
+        ladder = sorted(GRID_PRESETS)
+        if direction < 0:
+            cand = [p for p in ladder if p < g - 1e-9]
+            new = cand[-1] if cand else None
+        else:
+            cand = [p for p in ladder if p > g + 1e-9]
+            new = cand[0] if cand else None
+        if new is None:
+            self.statusBar().showMessage(
+                f'Grid {g:g} is the {"finest" if direction < 0 else "coarsest"} preset; '
+                'type another value in the Grid box', 4000)
+            return
+        self.editor.set_grid(new)
+
+    def _custom_grid(self) -> None:
+        g, ok = QInputDialog.getDouble(self, 'Grid size', 'Snap grid (drawing units):',
+                                       self.editor.doc.grid, 0.001, 100.0, 4)
+        if ok:
+            self.editor.set_grid(g)
+
+    def _check_connections(self) -> None:
+        if self._conn_dialog is None:
+            self._conn_dialog = ConnectionsDialog(self.editor, self.view, self)
+        self._conn_dialog.refresh()
+        self._conn_dialog.show()
+        self._conn_dialog.raise_()
+        self._conn_dialog.activateWindow()
 
     def _toggle_grid(self, on: bool) -> None:
         self.view.show_grid = on
+        self._save_view_pref(self.a_grid)
         self.view.resetCachedContent()
         self.view.viewport().update()
 
     def _toggle_snap(self, on: bool) -> None:
         self.view.snap_on = on
+        self._save_view_pref(self.a_snap)
+        self.statusBar().showMessage('Snap to grid on' if on else 'Snap to grid off', 2500)
 
     def _toggle_pins(self, on: bool) -> None:
         self.view.show_pins = on
+        self._save_view_pref(self.a_pins)
         self.view.viewport().update()
+
+    def _toggle_problems(self, on: bool) -> None:
+        self.view.show_problems = on
+        self._save_view_pref(self.a_problems)
+        self.view.viewport().update()
+
+    def _toggle_nets(self, on: bool) -> None:
+        self.view.highlight_nets = on
+        self._save_view_pref(self.a_nets)
+        self.view._apply_selection()
 
     def _toggle_anchors(self, on: bool) -> None:
         self.view.show_anchor_names = on
@@ -585,15 +699,20 @@ class MainWindow(QMainWindow):
             return
         if not isinstance(data, dict) or 'schemstudio-clip' not in data:
             return
-        g = self.editor.doc.grid or 0.5
+        d = self._paste_offset()
         self.view.set_mode(SELECT)
-        self.editor.paste_data(data, 2 * g, -2 * g)
+        self.editor.paste_data(data, d, -d)
+
+    def _paste_offset(self) -> float:
+        ''' Pasted copies are shifted by about one unit, in whole grid steps '''
+        g = self.editor.doc.grid or 0.5
+        return max(1, round(1.0 / g)) * g
 
     def duplicate(self) -> None:
         data = self.editor.copy_data()
         if data:
-            g = self.editor.doc.grid or 0.5
-            self.editor.paste_data(data, 2 * g, -2 * g)
+            d = self._paste_offset()
+            self.editor.paste_data(data, d, -d)
 
     def copy_image(self) -> None:
         try:
@@ -689,7 +808,8 @@ def install_error_logging() -> None:
         for w in QApplication.topLevelWidgets():
             if isinstance(w, QMainWindow):
                 w.statusBar().showMessage(
-                    f'Internal error: {etype.__name__}: {value}  (details in {LOG_DIR}\\error.log)', 15000)
+                    f'Internal error: {etype.__name__}: {value}  '
+                    f'(details in {os.path.join(LOG_DIR, "error.log")})', 15000)
     sys.excepthook = hook
 
 

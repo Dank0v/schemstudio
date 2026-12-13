@@ -25,8 +25,14 @@ QCoreApplication.setOrganizationName('schemstudio-tests')
 QCoreApplication.setApplicationName('SchemStudio-tests')
 app = QApplication.instance() or QApplication([])
 
+from schemstudio import autosave  # noqa: E402
 from schemstudio.app import MainWindow  # noqa: E402
 from schemstudio.render import make_component  # noqa: E402
+
+# autosave copies go to the temporary folder too, and a window never stops to ask about
+# drawings left by an earlier crash (tests that want that question answer it themselves)
+autosave.ROOT = os.path.join(TMP, 'autosave')
+MainWindow._ask_recover = lambda self, items: 'keep'
 
 EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         'schemstudio', 'examples')
@@ -67,6 +73,7 @@ class WindowTest(unittest.TestCase):
         self.look(0, 0, 40)
 
     def tearDown(self) -> None:
+        self.win._end_session()
         self.win.hide()             # not close(): that would ask to save
         self.win.deleteLater()
         app.processEvents()

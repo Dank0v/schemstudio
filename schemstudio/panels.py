@@ -16,10 +16,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QTreeWidgetItem, QVBoxLayout, QWidget, QApplication)
 
 from . import catalog
-from .build import generate_code, junction_point
+from .build import generate_code, junction_point, label_error
 from .canvas import MIME
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT, ParamSpec
-from .editor import Editor
+from .editor import Editor, quiet_disconnect
 from .model import GRID_PRESETS, THEMES, Component, new_label
 from .render import Renderer, thumbnail
 
@@ -177,9 +177,9 @@ class NumBox(QDoubleSpinBox):
 class GridCombo(QComboBox):
     ''' Snap grid chooser: presets or any typed value, kept in step with the document '''
 
-    def __init__(self, editor: Editor, parent=None):
+    def __init__(self, editor: Optional[Editor] = None, parent=None):
         super().__init__(parent)
-        self.editor = editor
+        self.editor: Optional[Editor] = None
         self.setEditable(True)
         self.setInsertPolicy(QComboBox.NoInsert)
         self.setCompleter(None)     # inline completion would turn a typed 0.2 into 0.25, 1 into 1.5
@@ -193,12 +193,23 @@ class GridCombo(QComboBox):
                         '[ / ] on the sheet: finer / coarser.  Hold Alt while dragging for a quarter step.')
         self.activated.connect(self._chosen)
         self.lineEdit().editingFinished.connect(self._typed)
+        if editor is not None:
+            self.set_editor(editor)
+
+    def set_editor(self, editor: Editor) -> None:
+        ''' Follow another drawing (the current tab) '''
+        if editor is self.editor:
+            return
+        if self.editor is not None:
+            quiet_disconnect(self.editor.gridChanged, self.sync)
+            quiet_disconnect(self.editor.changed, self.sync)
+        self.editor = editor
         editor.gridChanged.connect(self.sync)
         editor.changed.connect(self.sync)
-        self.sync()
+        self.sync(force=True)
 
     def sync(self, *_args, force: bool = False) -> None:
-        if self.lineEdit().hasFocus() and not force:
+        if self.editor is None or (self.lineEdit().hasFocus() and not force):
             return
         g = self.editor.doc.grid
         self.blockSignals(True)
@@ -209,7 +220,8 @@ class GridCombo(QComboBox):
         self.blockSignals(False)
 
     def _chosen(self, i: int) -> None:
-        self.editor.set_grid(self.itemData(i))
+        if self.editor is not None:
+            self.editor.set_grid(self.itemData(i))
         self.sync()
 
     def _typed(self) -> None:
@@ -217,7 +229,7 @@ class GridCombo(QComboBox):
             g = float(self.currentText().strip().replace(',', '.'))
         except ValueError:
             g = 0.0
-        if g > 0:
+        if g > 0 and self.editor is not None:
             self.editor.set_grid(g)
         self.sync(force=True)       # shows the grid in use (also after an invalid entry)
 
@@ -281,8 +293,8 @@ class ColorEdit(QWidget):
             self._done()
 
 
-def _debounced(fn: Callable, ms: int = 350):
-    t = QTimer()
+def _debounced(fn: Callable, ms: int = 350, parent=None):
+    t = QTimer(parent)
     t.setSingleShot(True)
     t.setInterval(ms)
     t.timeout.connect(fn)
@@ -513,6 +525,24 @@ class Inspector(QScrollArea):
         le.editingFinished.connect(lambda: put(le.text() if le.text() != '' else None))
         self._reg(refresh)
         return le
+
+    def _math_check(self, le: QLineEdit, split: Callable[[], bool], tip: str) -> None:
+        ''' The field turns red while its $math$ cannot be drawn, and the tooltip says why
+            (checked as you type; the drawing shows such a label as plain text)
+        '''
+        def check(*_args):
+            try:
+                err = label_error(le.text(), split())
+            except Exception:       # the part is being deleted
+                err = None
+            want = (f'Math error: {err}.\nUntil it is fixed, the drawing shows this label as '
+                    f'plain text.\n\n{tip}') if err else tip
+            if le.toolTip() != want:
+                le.setToolTip(want)
+                le.setStyleSheet('QLineEdit { background: #ffd9d9; color: black; }' if err else '')
+                le.setProperty('mathError', bool(err))
+        le.textChanged.connect(check)
+        self._reg(check)
 
     def f_bool(self, get, put, text='', tip='') -> QCheckBox:
         cb = QCheckBox(text)
@@ -930,9 +960,10 @@ class Inspector(QScrollArea):
         grid.setContentsMargins(4, 4, 4, 4)
         grid.setHorizontalSpacing(4)
         grid.setVerticalSpacing(2)
+        tip = 'Label text. Use $...$ for math: $V_{out}$, $\\Omega$, $\\mu$F'
         text = self.f_text(lambda: L().get('text'), lambda v: put('text')(v or ''),
-                           placeholder='text, e.g. $R_1$ or 10k$\\Omega$',
-                           tip='Label text. Use $...$ for math: $V_{out}$, $\\Omega$, $\\mu$F')
+                           placeholder='text, e.g. $R_1$ or 10k$\\Omega$', tip=tip)
+        self._math_check(text, lambda: bool(L().get('split')), tip)
         if self._first_label is None:
             self._first_label = text
         rm = QToolButton()
@@ -1196,7 +1227,7 @@ class CodeView(QWidget):
         self.text.setFont(f)
         self.hl = PythonHighlighter(self.text.document())
         lay.addWidget(self.text)
-        self._timer = _debounced(self.regenerate, 300)
+        self._timer = _debounced(self.regenerate, 300, self)
         editor.changed.connect(self._schedule)
         self.copy_btn.clicked.connect(self._copy)
         self.save_btn.clicked.connect(self._save)

@@ -1,4 +1,4 @@
-''' python -m schemstudio [file.schem]
+''' python -m schemstudio [file.schem ...]        (each file in its own tab)
     python -m schemstudio export file.schem out.png [--dpi 300] [--max-px 2000] [--transparent] [--svg-backend svg]
     python -m schemstudio export file.schem out.svg --print-pt 7
     python -m schemstudio export file.schem           (update the figure the drawing is linked to)
@@ -48,17 +48,19 @@ def cli(argv=None) -> int:
             if args.print_pt and not args.output.lower().endswith('.svg'):
                 print('warning: --print-pt applies to SVG only', file=sys.stderr)
             out = args.output
-            errors = build.export_file(doc, out, dpi=args.dpi, transparent=args.transparent,
+            report = build.export_file(doc, out, dpi=args.dpi, transparent=args.transparent,
                                        svg_backend=args.svg_backend, max_px=args.max_px,
                                        print_pt=args.print_pt)
         elif doc.export:
-            out, errors = build.export_linked(doc, args.schematic)
+            out, report = build.export_linked(doc, args.schematic)
         else:
             print(f'error: {args.schematic} is not linked to a figure; give an output file',
                   file=sys.stderr)
             return 2
-        for k, v in errors.items():
-            print(f'warning: {k}: {v}', file=sys.stderr)
+        for k, v in report.errors.items():
+            print(f'warning: {k} left out: {v}', file=sys.stderr)
+        for w in report.warnings:
+            print(f'warning: {w}', file=sys.stderr)
         print(f'wrote {out}')
     else:
         code = build.generate_code(doc, file=os.path.splitext(args.output)[0] + '.svg' if args.output else None)

@@ -6,16 +6,27 @@ import json
 import math
 import os
 import re
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
 from PySide6.QtCore import QObject, Signal
 
-from . import build, catalog, connect, geom
+from . import build, catalog, connect, fileio, geom
 from .build import junction_id, junction_point, pkey, split_junctions
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT
 from .model import DEFAULT_GRID, Component, Document, History, Settings, Wire
 from .render import Built, Renderer, make_component
+
+
+def quiet_disconnect(signal, slot) -> None:
+    ''' Disconnect a slot that may not be connected (PySide only warns about that) '''
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', RuntimeWarning)
+        try:
+            signal.disconnect(slot)
+        except (RuntimeError, TypeError):
+            pass
 
 
 @dataclass
@@ -24,6 +35,7 @@ class SaveReport:
     figure: Optional[str] = None      # linked figure that was exported again
     error: Optional[str] = None       # why the linked figure could not be exported
     unlinked: Optional[str] = None    # figure that a "save as" copy is no longer linked to
+    warnings: list = field(default_factory=list)   # texts in the figure drawn as plain text
 
 
 class Editor(QObject):
@@ -174,6 +186,27 @@ class Editor(QObject):
         if unknown:
             self.message.emit('Skipped unknown element types: ' + ', '.join(unknown))
 
+    def recover(self, text: str, path: Optional[str] = None) -> None:
+        ''' Load a drawing kept by autosave. It counts as unsaved; saving writes it to path. '''
+        doc = Document.from_json(text)
+        doc.components = [c for c in doc.components if c.type in catalog.CATALOG]
+        self.doc = doc
+        self.path = path
+        self.disk_text = None
+        if path:
+            try:
+                with open(path, encoding='utf-8') as f:
+                    self.disk_text = f.read()   # changes made after this still count as outside
+            except OSError:
+                pass
+        self.selection = []
+        self.renderer = Renderer()
+        self._reset_history()
+        self._saved = ''
+        self.changed.emit()
+        self.selectionChanged.emit()
+        self.stateChanged.emit()
+
     def open_example(self, path: str) -> None:
         self.open(path)
         self.path = None
@@ -184,7 +217,8 @@ class Editor(QObject):
     def save(self, path: Optional[str] = None) -> SaveReport:
         ''' Write the drawing, then export its linked figure (if it has one).
             Saving under another name drops the link, so a variant never overwrites the
-            figure of the original.
+            figure of the original. The file is replaced in one step (fileio.write_text):
+            a failed save leaves the previous version on disk as it was.
         '''
         path = path or self.path
         if not path:
@@ -194,8 +228,7 @@ class Editor(QObject):
             report.unlinked = build.linked_path(self.doc.export, self.path)
             self.doc.export = None
         text = self.doc.to_json()
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(text)
+        fileio.write_text(path, text)
         self.path = path
         self.disk_text = text
         self._saved = self.history.current or ''
@@ -203,7 +236,7 @@ class Editor(QObject):
         self._saved_export = copy.deepcopy(self.doc.export)
         self.stateChanged.emit()
         if self.doc.export:
-            ok, info = self.update_linked_figure()
+            ok, info, report.warnings = self.update_linked_figure()
             if ok:
                 report.figure = info
             else:
@@ -220,13 +253,13 @@ class Editor(QObject):
         self.doc.export = link
         self.stateChanged.emit()
 
-    def update_linked_figure(self) -> tuple[bool, str]:
-        ''' Export the linked figure now: (True, file) or (False, reason) '''
+    def update_linked_figure(self) -> tuple[bool, str, list]:
+        ''' Export the linked figure now: (True, file, warnings) or (False, reason, []) '''
         try:
-            path, _errors = build.export_linked(self.doc, self.path)
+            path, report = build.export_linked(self.doc, self.path)
         except Exception as ex:
-            return False, f'{type(ex).__name__}: {ex}' if not isinstance(ex, OSError) else str(ex)
-        return True, path
+            return False, f'{type(ex).__name__}: {ex}' if not isinstance(ex, OSError) else str(ex), []
+        return True, path, report.warnings
 
     # ------------------------------------------------------------------ undo
     def undo(self) -> None:

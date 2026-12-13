@@ -8,6 +8,8 @@ exactly the exported image.
 '''
 from __future__ import annotations
 
+import functools
+import importlib
 import json
 import keyword
 import math
@@ -21,7 +23,7 @@ import schemdraw
 import schemdraw.elements as elm
 from schemdraw.elements import Element
 
-from . import catalog
+from . import catalog, fileio
 from .catalog import ATTACH, ATTACH_LIST, NORMAL, RECT, TWOPOINT, ElementSpec
 from .model import THEMES, Component, Document, Settings, Wire
 
@@ -173,6 +175,7 @@ class Recipe:
     var: Optional[str] = None
     cid: Optional[str] = None
     wid: Optional[str] = None
+    notes: list = field(default_factory=list)   # labels written as plain text, and why
 
     def code(self) -> str:
         parts = [fmt(a) for a in self.args] + [f'{k}={fmt(v)}' for k, v in self.kwargs.items()]
@@ -221,14 +224,193 @@ def style_calls(style: dict) -> list[Call]:
     return calls
 
 
-def label_calls(labels: list) -> list[Call]:
+# ---------------------------------------------------------------------------
+# Text whose $math$ cannot be drawn
+# ---------------------------------------------------------------------------
+
+_MATH_PARSER = None
+
+
+def _short_math_error(ex: Exception) -> str:
+    ''' The useful part of a matplotlib mathtext error '''
+    msg = str(ex).strip().split('\n')[-1]
+    msg = re.sub(r'^\w*(Exception|Error): ', '', msg)
+    msg = re.sub(r'\s*\(at char \d+\).*$', '', msg)
+    m = re.match(r'Expected (.*), found (.*)$', msg)
+    if not m:
+        return re.sub(r', found .*$', '', msg) or 'cannot read the math'
+    expected, found = m.groups()
+    if expected in ('end_group', "'}'"):
+        return 'missing }'
+    if expected == "'\\\\right'":
+        return r'\left without \right'
+    if expected == 'end of text':
+        return 'cannot read the math: check the { } and characters such as # % &'
+    if len(expected) > 40:            # pyparsing lists every alternative
+        return 'something is missing at the end' if found == 'end of text' else f'unexpected {found}'
+    return f'expected {expected}, found {found}'
+
+
+@functools.lru_cache(maxsize=4096)
+def math_error(text: str) -> Optional[str]:
+    ''' Why the $math$ in a text cannot be drawn (None when it can, or has no math).
+        Every line is checked on its own, as matplotlib draws it; a line with an odd number
+        of $ is plain text.
+    '''
+    global _MATH_PARSER
+    if not isinstance(text, str) or '$' not in text:
+        return None
+    from matplotlib import cbook
+    from matplotlib.mathtext import MathTextParser
+    if _MATH_PARSER is None:
+        _MATH_PARSER = MathTextParser('path')
+    for line in text.split('\n'):
+        if cbook.is_math_text(line):
+            try:
+                _MATH_PARSER.parse(line)
+            except Exception as ex:   # ValueError with pyparsing's explanation
+                return _short_math_error(ex)
+    return None
+
+
+def plain_text(text: str) -> str:
+    ''' The text with each line whose math cannot be drawn turned into plain text (its $
+        removed), the way the canvas shows it
+    '''
+    return '\n'.join(line.replace('$', '') if math_error(line) else line
+                     for line in text.split('\n'))
+
+
+def label_error(text: str, split: bool = False) -> Optional[str]:
+    ''' math_error of a label; a label spread at ";" is checked part by part '''
+    if not isinstance(text, str) or '$' not in text:
+        return None
+    parts = [t.strip() for t in text.split(';')] if split and ';' in text else [text]
+    for part in parts:
+        err = math_error(part)
+        if err:
+            return err
+    return None
+
+
+def _math_note(what: str, text: str, err: str) -> str:
+    return f'math error in {what} "{text}" ({err}), drawn as plain text'
+
+
+def _drawable(text, notes: Optional[list]):
+    ''' A label text that can be drawn: plain text in place of math with an error '''
+    err = math_error(text) if isinstance(text, str) else None
+    if not err:
+        return text
+    if notes is not None:
+        notes.append(_math_note('label', text, err))
+    return plain_text(text)
+
+
+@functools.lru_cache(maxsize=4096)
+def _svg_text_error(text: str, mode: str) -> Optional[str]:
+    ''' Why schemdraw's own SVG canvas cannot draw a text. In 'path' mode it draws with
+        ziamath, which rejects some math that matplotlib accepts; in 'text' mode it writes
+        SVG text itself. Both build XML from the text without escaping &.
+    '''
+    from schemdraw.backends import svg
+    if text == '':
+        return None
+    try:
+        if mode == 'path' and svg.ziamath is not None:
+            svg.ziamath.Text(text, size=12).getsize()
+        else:
+            svg.svgtext.text_tosvg(text, 0, 0)
+    except Exception as ex:
+        name = type(ex).__name__
+        words = re.sub(r'(?<!^)(?=[A-Z])', ' ', name.removesuffix('Error')).lower()
+        return 'cannot read the text' if words in ('parse', '') else words
+    return None
+
+
+def _amp(text: str) -> str:
+    ''' The & outside $math$ written as "&amp;": schemdraw's SVG text and ziamath put the
+        text into XML without escaping it, and "&amp;" then draws an &
+    '''
+    pieces = re.split(r'(?<!\\)\$', text)
+    return '$'.join(p.replace('&', '&amp;') if i % 2 == 0 else p for i, p in enumerate(pieces))
+
+
+def _guard_text_size() -> None:
+    ''' schemdraw measures every text with ziamath when it is installed, whatever the canvas
+        draws it with. ziamath fails on an & outside $math$ (S&H, R&D) and on some math that
+        matplotlib draws fine, and a single such text stopped the whole export. Measure those
+        texts with "&amp;" (what ziamath needs to draw an &) or, failing that, approximately.
+    '''
+    from schemdraw.backends import svg
+    original = getattr(svg.text_size, '__wrapped__', svg.text_size)
+
+    @functools.wraps(original)
+    def text_size(text, font='sans', mathfont=None, size=14):
+        try:
+            return original(text, font=font, mathfont=mathfont, size=size)
+        except Exception:
+            if not isinstance(text, str):
+                raise
+        try:
+            return original(_amp(text), font=font, mathfont=mathfont, size=size)
+        except Exception:
+            return svg.svgtext.text_approx_size(text.replace('&', '&amp;'), font=font or 'sans',
+                                                size=size)
+
+    svg.text_size = text_size
+    for name in ('schemdraw.elements.intcircuits', 'schemdraw.logic.timing'):
+        importlib.import_module(name).text_size = text_size    # these import it by name
+
+
+_guard_text_size()
+
+
+def _fix_texts(e: Element, canvas: str) -> list[str]:
+    ''' Last line of defence, run on every placed element: any text it draws (a pin name,
+        a value, a label) that would stop the export is drawn as plain text instead
+    '''
+    from schemdraw.segments import SegmentText
+    notes: list[str] = []
+    for seg in e.segments:
+        if not isinstance(seg, SegmentText) or not isinstance(seg.text, str):
+            continue
+        text = seg.text
+        if canvas == 'svg':
+            mode = schemdraw.svgconfig.text
+            err = _svg_text_error(text, mode)
+            if err is None:
+                continue
+            fixed = next((c for c in (_amp(text), text.replace('&', '&amp;'))
+                          if _svg_text_error(c, mode) is None), None)
+            if fixed is not None:
+                seg.text = fixed                  # only the & problem: draws the same
+                continue
+            plain = text.replace('$', '').replace('&', '&amp;')
+            if _svg_text_error(plain, mode) is None:
+                seg.text = plain
+                notes.append(_math_note('text', text, err))
+        else:
+            err = math_error(text)
+            if err:
+                seg.text = plain_text(text)
+                notes.append(_math_note('text', text, err))
+    return notes
+
+
+def label_calls(labels: list, notes: Optional[list] = None) -> list[Call]:
+    ''' .label() calls. A label whose math cannot be drawn is written as plain text and
+        explained in notes, so one typo cannot stop the whole drawing from exporting.
+    '''
     calls = []
     for lbl in labels:
         text = lbl.get('text', '')
         if text is None or text == '':
             continue
         if lbl.get('split') and ';' in text:
-            text = [t.strip() for t in text.split(';')]
+            text = [_drawable(t.strip(), notes) for t in text.split(';')]
+        else:
+            text = _drawable(text, notes)
         kw = {}
         for k in ('loc', 'ofst', 'halign', 'valign', 'rotate', 'fontsize', 'font', 'color'):
             v = lbl.get(k)
@@ -315,8 +497,9 @@ def component_recipe(comp: Component, settings: Settings, var: Optional[str] = N
     if scale not in (None, 1, 1.0):
         chain.append(Call('scale', (scale,)))
     chain.extend(style_calls(comp.style))
-    chain.extend(label_calls(comp.labels))
-    return Recipe(spec.code_ctor, cls, args, kwargs, chain, var=var, cid=comp.id)
+    notes: list[str] = []
+    chain.extend(label_calls(comp.labels, notes))
+    return Recipe(spec.code_ctor, cls, args, kwargs, chain, var=var, cid=comp.id, notes=notes)
 
 
 def split_arrow(arrow: Optional[str]) -> tuple[str, str]:
@@ -534,17 +717,37 @@ class Plan:
     recipes: list
     ctx: Context
     drawing: schemdraw.Drawing
-    errors: dict
+    errors: dict                                   # id -> why the element was left out
+    warnings: dict = field(default_factory=dict)   # id -> texts drawn as plain text, naming the part
+
+    def warning_lines(self) -> list[str]:
+        return [w for notes in self.warnings.values() for w in notes]
 
 
-def plan_document(doc: Document, canvas=None, use_refs: bool = True) -> Plan:
-    ''' Build every element into a Drawing and return the recipe list '''
+def part_title(c: Component) -> str:
+    ''' How messages name a part: its name, else its element type '''
+    return c.name or (catalog.get(c.type).name if c.type in catalog.CATALOG else c.type)
+
+
+def plan_document(doc: Document, canvas=None, use_refs: bool = True,
+                  text_check: Optional[str] = None) -> Plan:
+    ''' Build every element into a Drawing and return the recipe list.
+        text_check: whose rules a text must pass to be drawn as math - 'matplotlib' or 'svg'
+        (schemdraw's own SVG canvas); by default the canvas's own
+    '''
     settings = doc.settings
     d = make_drawing(settings, canvas)
     ctx = Context()
     names = var_names(doc)
     errors: dict[str, str] = {}
+    warnings_: dict[str, list[str]] = {}
     recipes: list[Recipe] = []
+    check = text_check or ('svg' if canvas == 'svg' else 'matplotlib')
+
+    def note(c: Component, rec: Recipe, e: Element) -> None:
+        notes = rec.notes + _fix_texts(e, check)
+        if notes:
+            warnings_[c.id] = [f'{part_title(c)}: {n}' for n in notes]
 
     normal = [c for c in doc.components if c.type in catalog.CATALOG
               and catalog.get(c.type).kind not in (ATTACH, ATTACH_LIST)]
@@ -574,6 +777,7 @@ def plan_document(doc: Document, canvas=None, use_refs: bool = True) -> Plan:
         except Exception as ex:   # keep going; report it
             errors[c.id] = f'{type(ex).__name__}: {ex}'
             continue
+        note(c, rec, e)
         if has_clips(e):
             t = e.transform
             fix_clips(e)
@@ -613,6 +817,7 @@ def plan_document(doc: Document, canvas=None, use_refs: bool = True) -> Plan:
         except Exception as ex:
             errors[c.id] = f'{type(ex).__name__}: {ex}'
             continue
+        note(c, rec, e)
         ctx.elements[c.id] = e
         recipes.append(rec)
 
@@ -623,14 +828,14 @@ def plan_document(doc: Document, canvas=None, use_refs: bool = True) -> Plan:
             c = comp_by_id[rec.cid]
             if not c.name:
                 rec.var = None
-    plan = Plan(recipes, ctx, d, errors)
+    plan = Plan(recipes, ctx, d, errors, warnings_)
     plan.clipped = clipped
     return plan
 
 
 def generate_code(doc: Document, file: Optional[str] = None) -> str:
     ''' Python source that reproduces the drawing with schemdraw '''
-    plan = plan_document(doc, canvas='svg')
+    plan = plan_document(doc, canvas='svg', text_check='matplotlib')
     s = doc.settings
     lines = ['import schemdraw']
     prefixes = {'elm'}
@@ -693,6 +898,11 @@ def generate_code(doc: Document, file: Optional[str] = None) -> str:
         lines.append(f'# Note: plain schemdraw clips the waveforms of {", ".join(plan.clipped)} when it is not')
         lines.append('# placed at (0, 0). SchemStudio corrects this in its own exports; when running this')
         lines.append('# script, draw timing diagrams in a separate Drawing at the origin.')
+    if plan.warnings:
+        lines.append('')
+        lines.append('# Fix these texts (each is drawn as plain text until then):')
+        for msg in plan.warning_lines():
+            lines.append(f'#   {msg}')
     if plan.errors:
         lines.append('')
         lines.append('# Skipped (could not be built):')
@@ -788,15 +998,24 @@ def scale_svg(text: str, factor: float) -> str:
     return text[:m.start()] + new + text[m.end():]
 
 
+@dataclass
+class ExportReport:
+    ''' What export_file could not draw exactly as asked '''
+    errors: dict = field(default_factory=dict)     # element id -> why it was left out
+    warnings: list = field(default_factory=list)   # texts drawn as plain text, naming the part
+
+
 def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = False,
                 svg_backend: str = 'matplotlib', svg_text: str = 'path',
-                max_px: Optional[int] = None, print_pt: Optional[float] = None) -> dict:
+                max_px: Optional[int] = None, print_pt: Optional[float] = None) -> ExportReport:
     ''' Save the drawing. Format from the file extension.
         svg_backend: 'matplotlib' (exactly like the canvas) or 'svg' (schemdraw's own)
         max_px: for PNG/JPG/TIFF, lower the resolution so the longest side fits in max_px pixels
         print_pt: SVG only - set the printed size so the drawing's font is print_pt points.
             Export every figure with the same value and insert them without a width (Typst,
             LaTeX, Word): fonts, lines and symbols then match from figure to figure.
+        The file is written under a temporary name and then takes the place of the old one, so
+        a failed export leaves the previous figure intact.
     '''
     ext = path.rsplit('.', 1)[-1].lower()
     if max_px and ext in RASTER:
@@ -811,18 +1030,19 @@ def export_file(doc: Document, path: str, dpi: float = 300, transparent: bool = 
     plan = plan_document(doc, canvas=canvas)
     if not plan.drawing.elements:
         raise ValueError('The drawing is empty - nothing to export.')
-    try:
-        plan.drawing.save(path, transparent=transparent, dpi=dpi)
-    finally:
-        _close(plan.drawing)
-    if max_px and ext in RASTER:
-        _shrink_to(path, max_px)
-    if print_pt and ext == 'svg':
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(scale_svg(text, print_scale(doc, print_pt)))
-    return plan.errors
+    with fileio.replacing(path) as tmp:
+        try:
+            plan.drawing.save(tmp, transparent=transparent, dpi=dpi)
+        finally:
+            _close(plan.drawing)
+        if max_px and ext in RASTER:
+            _shrink_to(tmp, max_px)
+        if print_pt and ext == 'svg':
+            with open(tmp, encoding='utf-8') as f:
+                text = f.read()
+            with open(tmp, 'w', encoding='utf-8') as f:
+                f.write(scale_svg(text, print_scale(doc, print_pt)))
+    return ExportReport(plan.errors, plan.warning_lines())
 
 
 # Options of a linked figure (Document.export) that are passed on to export_file
@@ -837,8 +1057,8 @@ def linked_path(link: dict, schem_path: Optional[str] = None) -> str:
     return p
 
 
-def export_linked(doc: Document, schem_path: Optional[str] = None) -> tuple[str, dict]:
-    ''' Re-export the drawing's linked figure with its saved options: (file, errors) '''
+def export_linked(doc: Document, schem_path: Optional[str] = None) -> tuple[str, ExportReport]:
+    ''' Re-export the drawing's linked figure with its saved options: (file, report) '''
     if not doc.export:
         raise ValueError('The drawing has no linked figure.')
     path = linked_path(doc.export, schem_path)

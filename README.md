@@ -12,7 +12,7 @@ Requires Python 3.10 or newer.
 ```
 pip install -r requirements.txt
 python run.py
-python run.py my.schem           (open a file)
+python run.py a.schem b.schem    (open files, one tab each)
 ```
 
 Command-line export, without the GUI:
@@ -44,11 +44,16 @@ python run.py code my.schem out.py
 * **Export**: through schemdraw's matplotlib backend (looks exactly like the canvas) or its SVG
   backend. Copy the image to the clipboard (PNG + SVG) to paste into Word or PowerPoint. Figures
   for a thesis or paper can share one print size and stay linked to their drawing (below).
+* **Tabs**: open several drawings at once; each has its own undo history, properties and code
+  panel and grid.
 
 ## Editing
 
 | Keys | Action |
 |---|---|
+| Ctrl+N / Ctrl+O | new drawing / open drawings, each in its own tab |
+| Ctrl+W, middle-click a tab | close the drawing |
+| Ctrl+Tab / Ctrl+Shift+Tab | next / previous drawing (also Ctrl+PgDown / Ctrl+PgUp) |
 | W / F3 | wire (Space flips the corner, Backspace removes a point, right-click finishes) |
 | R C L D V I G O Q M T | resistor, capacitor, inductor, diode, V source, I source, ground, opamp, NPN, NMOS, text |
 | F2 | search the palette |
@@ -92,6 +97,11 @@ python run.py code my.schem out.py
   and code). The spot keeps a faint dashed ring on screen: double-click it to restore the dot, or
   use "Restore all" in the drawing settings.
 * View → Show Anchor Names shows schemdraw's anchor names for the selection.
+* **Math in labels**: `$R_1$`, `$V_{out}$`, `10k$\Omega$`. While the math has an error (a
+  missing `}`, an unknown `\command`), the label field in Properties is red and its tooltip says
+  why. The sheet and every export show such a label as plain text, and the export names the part,
+  so one typo no longer stops a whole figure from exporting. The same check covers every other
+  text a part draws (IC pin names, for example).
 
 ## Figures for documents
 
@@ -104,13 +114,21 @@ python run.py code my.schem out.py
   is kept up to date by Ctrl+S. The file name and options are stored in the drawing; *Save As*
   makes an unlinked copy, so a variant never overwrites the original's figure.
   `python run.py export my.schem` updates a linked figure from the command line.
-* If another program changes the open `.schem` file, SchemStudio reloads it (keeping zoom and
-  position), or asks first when you have unsaved changes.
-
 ## Files
 
 `.schem` files are JSON (document settings, components, wires). Examples are in
 `schemstudio/examples` (File → Open Example).
+
+* **Safe saving**: a drawing, and an exported figure, is written next to the old file under a
+  temporary name and then takes its place in one step. A crash, a full disk or a failed export
+  never leaves half a file; the previous version stays as it was. Symbolic links and file
+  permissions are kept.
+* **Autosave**: every minute, each drawing with unsaved changes is copied to
+  `~/.schemstudio/autosave/`. The copies are deleted when you save or close normally. After a
+  crash or a power cut, the next start lists what was autosaved and offers to open it again;
+  a recovered drawing still has to be saved (Ctrl+S writes it to its own file).
+* If another program changes an open `.schem` file, SchemStudio reloads it (keeping zoom and
+  position), or asks first when you have unsaved changes.
 
 ## Layout
 
@@ -122,11 +140,12 @@ python run.py code my.schem out.py
 | `qtfigure.py` | a schemdraw Figure backend that records Qt paths, with matplotlib's text engine for `$math$` |
 | `render.py` | cached per-component building for the canvas, thumbnails |
 | `editor.py` | editing operations (add, move with wire rubber-banding, rotate, copy/paste, undo, files) |
+| `fileio.py`, `autosave.py` | replacing files in one step; autosave copies and crash recovery |
 | `connect.py` | nets (which pins and wires touch), connection problems and gap fixes |
 | `geom.py` | wire geometry, snap and alignment lookups |
 | `canvas.py` | the interactive QGraphicsView |
 | `panels.py` | palette, properties inspector, code view |
-| `dialogs.py`, `app.py` | export dialog, help, main window |
+| `dialogs.py`, `app.py` | export dialog, help, main window with one tab per drawing |
 
 ## Tests
 
@@ -134,8 +153,8 @@ python run.py code my.schem out.py
 python -m unittest
 ```
 
-They run without a display (Qt's offscreen platform) and keep their settings in a temporary
-folder, so your own settings are never touched.
+They run without a display (Qt's offscreen platform) and keep their settings and autosave
+copies in a temporary folder, so your own settings are never touched.
 
 ## If something goes wrong
 
@@ -143,8 +162,12 @@ The GUI has no console. Python errors are shown in the status bar and appended t
 `~/.schemstudio/error.log` (`%USERPROFILE%\.schemstudio\error.log` on Windows). A hard crash
 writes a stack trace to `crash.log` in the same folder.
 
-## Known schemdraw quirk
+## Known schemdraw quirks
 
 schemdraw applies `TimingDiagram` clip boxes in drawing coordinates, so a timing diagram not at
 the origin loses its waveforms. SchemStudio corrects this in the canvas and its exports. The
 generated Python script contains a note about it, because plain schemdraw still has the problem.
+
+When ziamath is installed, schemdraw measures every text with it, whatever the export format, and
+ziamath fails on an `&` outside math (`S&H`, `R&D`). SchemStudio measures such texts another way,
+and in schemdraw's own SVG output writes the `&` so that it draws correctly.

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
                                QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import build
-from .editor import Editor
+from .editor import Editor, quiet_disconnect
 
 FORMATS = [('PNG image', 'png'), ('SVG vector', 'svg'), ('PDF document', 'pdf'),
            ('EPS (LaTeX)', 'eps'), ('JPEG image', 'jpg'), ('TIFF image', 'tif')]
@@ -276,7 +276,7 @@ class ExportDialog(QDialog):
         backend = 'svg' if self.svg_native.isChecked() else 'matplotlib'
         try:
             max_px = self.maxpx.value() if self.limit.isChecked() else None
-            errors = build.export_file(self.editor.doc, path, dpi=self.dpi.value(),
+            report = build.export_file(self.editor.doc, path, dpi=self.dpi.value(),
                                        transparent=self.transparent.isChecked(),
                                        svg_backend=backend, svg_text=self.svg_text.currentData(),
                                        max_px=max_px, print_pt=self._print_pt())
@@ -306,10 +306,21 @@ class ExportDialog(QDialog):
                     msg += f'  ({im.size[0]} × {im.size[1]} px)'
             except Exception:
                 pass
-        if errors:
-            msg += f'  ({len(errors)} element(s) skipped - see the code panel)'
+        if report.errors:
+            msg += f'  ({len(report.errors)} element(s) skipped - see the code panel)'
         self.editor.message.emit(msg)
+        if report.warnings:
+            self._show_warnings(path, report.warnings)
         self.accept()
+
+    def _show_warnings(self, path: str, warnings: list) -> None:
+        ''' The figure was written, but some texts in it are plain text instead of math '''
+        shown = warnings[:12] + ([f'... and {len(warnings) - 12} more'] if len(warnings) > 12 else [])
+        QMessageBox.warning(self, 'Exported with text problems',
+                            f'{os.path.basename(path)} was exported, but not every text could '
+                            'be drawn as written:\n\n' + '\n'.join(shown) +
+                            '\n\nFix them and export again: a label with a math error has a '
+                            'red field in Properties.')
 
     def _update_link(self, path: str, ext: str, backend: str, max_px: Optional[int]) -> None:
         ''' Link the drawing to this file (or drop its link to it) '''
@@ -367,6 +378,15 @@ class ConnectionsDialog(QDialog):
         editor.changed.connect(self.refresh)
         self.refresh()
 
+    def set_target(self, editor: Editor, view) -> None:
+        ''' Follow another drawing (the current tab) '''
+        if editor is self.editor:
+            return
+        quiet_disconnect(self.editor.changed, self.refresh)
+        self.editor, self.view = editor, view
+        editor.changed.connect(self.refresh)
+        self.refresh()
+
     def refresh(self) -> None:
         self.issues = list(self.editor.issues)
         self.list.blockSignals(True)
@@ -416,6 +436,16 @@ every option of the element (constructor arguments, element defaults, labels, st
 <b>Python code</b> panel shows the schemdraw script that produces the drawing.
 Use <b>File → Export image</b> for PNG, SVG, PDF, EPS, JPG or TIFF.</p>
 <table cellspacing="4">
+<tr><td colspan="2"><b>Drawings and files</b></td></tr>
+<tr><td>Ctrl+N / Ctrl+O</td><td>New drawing / open drawings, each in its own tab (the tab bar
+appears once two are open; a file that is open already is just shown)</td></tr>
+<tr><td>Ctrl+W</td><td>Close the drawing (middle-click a tab, or its ✕)</td></tr>
+<tr><td>Ctrl+Tab / Ctrl+Shift+Tab</td><td>Next / previous drawing (also Ctrl+PgDown / Ctrl+PgUp)</td></tr>
+<tr><td colspan="2">A • after the name means unsaved changes. Drawings with unsaved changes are
+autosaved every minute; if SchemStudio crashes or the power goes, the next start offers them back.
+Saving writes the new version beside the old file and then swaps it in, so a failed save never
+leaves a broken file. If another program changes an open file, SchemStudio reloads it, or asks
+first when you have unsaved changes.</td></tr>
 <tr><td colspan="2"><b>Placing</b></td></tr>
 <tr><td>W / F3</td><td>Wire tool (Space flips the corner, Backspace removes a point)</td></tr>
 <tr><td>R C L D</td><td>Resistor, capacitor, inductor, diode</td></tr>
@@ -462,8 +492,7 @@ and parts connected to nothing (dashed red box) are marked on the sheet (View �
 drawing's font comes out at the size you choose. Use the same value for every figure and insert
 them without a width (Typst: <code>image("fig.svg")</code>), and fonts, lines and symbols match
 from figure to figure. <i>Linked figure</i> exports the file again on every save; the link is
-kept in the drawing (<i>Save As</i> makes an unlinked copy). If another program changes the open
-file, SchemStudio reloads it, or asks first when you have unsaved changes.</td></tr>
+kept in the drawing (<i>Save As</i> makes an unlinked copy).</td></tr>
 <tr><td colspan="2"><b>Annotations</b></td></tr>
 <tr><td colspan="2">Select a part and pick <i>CurrentLabel</i>, <i>CurrentLabelInline</i>,
 <i>VoltageLabelArc</i> or <i>ZLabel</i> from the palette (or the right-click menu).
@@ -472,7 +501,10 @@ for <i>LoopCurrent</i>.</td></tr>
 </table>
 <p>Labels accept matplotlib math: <code>$R_1$</code>, <code>$V_{out}$</code>,
 <code>10k$\\Omega$</code>, <code>$\\mu$A</code>. Tick "spread ; items" and write
-<code>+;$v_o$;-</code> to spread a voltage label along an element.</p>
+<code>+;$v_o$;-</code> to spread a voltage label along an element. While the math has an error
+(a missing <code>}</code>, an unknown <code>\\command</code>) the label field is red and its
+tooltip says why; the sheet and the exports show such a label as plain text, and the export
+tells you which part it is.</p>
 '''
 
 
